@@ -130,33 +130,37 @@ export async function applyRepairProposal(args: {
   proposal: RepairProposal;
 }): Promise<ApplyRepairResult> {
   const { workspaceSourceRoot, proposal } = args;
-  // Verify ALL anchors before writing ANY file: a refused repair leaves
-  // the workspace untouched.
-  const pending: Array<{
-    absolute: string;
-    filePath: string;
-    before: string;
-    after: string;
-  }> = [];
+  // Verify ALL anchors in memory before writing ANY file: a refused repair
+  // leaves the workspace untouched, and multiple edits to the same file
+  // compose cleanly instead of clobbering earlier edits.
+  const files = new Map<
+    string,
+    { filePath: string; initial: string; current: string }
+  >();
   for (const edit of proposal.edits) {
     const absolute = resolveWorkspacePath(
       workspaceSourceRoot,
       edit.filePath,
     );
-    let before: string;
-    try {
-      before = await readFile(absolute, "utf8");
-    } catch {
-      throw new RepairApplyError(
-        `target file does not exist in the repair workspace: ${edit.filePath}`,
-      );
+    let entry = files.get(absolute);
+    if (!entry) {
+      let initial: string;
+      try {
+        initial = await readFile(absolute, "utf8");
+      } catch {
+        throw new RepairApplyError(
+          `target file does not exist in the repair workspace: ${edit.filePath}`,
+        );
+      }
+      entry = { filePath: edit.filePath, initial, current: initial };
+      files.set(absolute, entry);
     }
     if (edit.originalText.trim() === "") {
       throw new RepairApplyError(
         `originalText is empty for ${edit.filePath}`,
       );
     }
-    const occurrences = countAnchorOccurrences(before, edit.originalText);
+    const occurrences = countAnchorOccurrences(entry.current, edit.originalText);
     if (occurrences === 0) {
       throw new RepairApplyError(
         `anchor not found in ${edit.filePath} (missing anchor)`,
@@ -167,23 +171,18 @@ export async function applyRepairProposal(args: {
         `anchor occurs ${occurrences} times in ${edit.filePath} (ambiguous replacement refused)`,
       );
     }
-    pending.push({
-      absolute,
-      filePath: edit.filePath,
-      before,
-      after: before.replace(edit.originalText, edit.replacementText),
-    });
+    entry.current = entry.current.replace(edit.originalText, edit.replacementText);
   }
   const appliedEdits: AppliedEdit[] = [];
   const diffs: string[] = [];
-  for (const item of pending) {
-    await writeFile(item.absolute, item.after, "utf8");
+  for (const [absolute, entry] of files) {
+    await writeFile(absolute, entry.current, "utf8");
     appliedEdits.push({
-      filePath: item.filePath,
-      beforeChars: item.before.length,
-      afterChars: item.after.length,
+      filePath: entry.filePath,
+      beforeChars: entry.initial.length,
+      afterChars: entry.current.length,
     });
-    diffs.push(buildLineDiff(item.filePath, item.before, item.after));
+    diffs.push(buildLineDiff(entry.filePath, entry.initial, entry.current));
   }
   return { appliedEdits, diffText: diffs.join("") };
 }

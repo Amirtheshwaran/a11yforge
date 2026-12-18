@@ -1,26 +1,24 @@
 name: Deployment check
 
-# Verifies the PUBLIC deployment from outside the host.
+# Verifies an external deployment only when DEPLOY_URL is explicitly configured.
 #
-# - After CI passes on main: waits until the host's auto-deploy
-#   (deploy/auto-deploy.sh) reports the new commit at /backend/health, then runs
-#   the full smoke test (one real website scan) and the real-browser check.
-# - Every hour: a light smoke test with no website scan, so a dead tunnel or
-#   container shows up as a failed run.
-# - On demand: Actions → Deployment check → Run workflow.
+# - After CI passes on main (when vars.DEPLOY_URL is set): waits until
+#   /backend/health reports the new commit, then runs smoke + browser checks.
+# - On demand: Actions -> Deployment check -> Run workflow (optionally pass deploy_url).
 #
-# The public URL comes from the repository variable DEPLOY_URL, falling back to
-# the current ngrok domain. No secrets are used and no model calls are made.
+# No scheduled cron runs against a temporary tunnel, and no model calls are made.
 
 on:
   workflow_run:
     workflows: [CI]
     types: [completed]
     branches: [main]
-  schedule:
-    - cron: "23 * * * *"
   workflow_dispatch:
     inputs:
+      deploy_url:
+        description: "Public base URL to check (defaults to vars.DEPLOY_URL)"
+        type: string
+        required: false
       full:
         description: "Full check: includes one real website scan and the browser check"
         type: boolean
@@ -34,11 +32,13 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  DEPLOY_URL: ${{ vars.DEPLOY_URL || 'https://unelected-unearned-average.ngrok-free.dev' }}
+  DEPLOY_URL: ${{ inputs.deploy_url || vars.DEPLOY_URL }}
 
 jobs:
   check:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    if: >-
+      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') &&
+      (inputs.deploy_url != '' || vars.DEPLOY_URL != '')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -53,9 +53,7 @@ jobs:
       - name: Choose the check
         id: mode
         run: |
-          if [ "${{ github.event_name }}" = "schedule" ]; then
-            echo "full=false" >> "$GITHUB_OUTPUT"
-          elif [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.full }}" != "true" ]; then
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.full }}" != "true" ]; then
             echo "full=false" >> "$GITHUB_OUTPUT"
           else
             echo "full=true" >> "$GITHUB_OUTPUT"
