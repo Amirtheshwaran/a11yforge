@@ -147,6 +147,36 @@ describe("safe repair application", () => {
     );
   });
 
+  it("composes multiple edits targeting the same file without overwriting earlier edits", async () => {
+    const root = await seedRoot(`${BEFORE}\n`);
+    const { appliedEdits, diffText } = await applyRepairProposal({
+      workspaceSourceRoot: root,
+      proposal: {
+        ...proposalFor('  <button id="checkout-modal-close">Close</button>'),
+        edits: [
+          {
+            filePath: "src/App.tsx",
+            originalText: '  <button id="checkout-modal-close">Close</button>',
+            replacementText: '  <button id="checkout-modal-close">Dismiss</button>',
+            reason: "first edit",
+          },
+          {
+            filePath: "src/App.tsx",
+            originalText: '<a id="background-control" href="#s">info</a>',
+            replacementText: '<a id="background-control" href="#s">details</a>',
+            reason: "second edit",
+          },
+        ],
+      },
+    });
+    assert.equal(appliedEdits.length, 1);
+    const after = await readFile(join(root, "src", "App.tsx"), "utf8");
+    assert.ok(after.includes("Dismiss"));
+    assert.ok(after.includes("details"));
+    assert.ok(diffText.includes("+  <button id=\"checkout-modal-close\">Dismiss</button>"));
+    assert.ok(diffText.includes("+<a id=\"background-control\" href=\"#s\">details</a>"));
+  });
+
   it("counts occurrences without regex semantics", () => {
     assert.equal(countAnchorOccurrences("aaa", "aa"), 1);
     assert.equal(countAnchorOccurrences("a.b a.b", "a.b"), 2);

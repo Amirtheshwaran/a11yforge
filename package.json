@@ -2,7 +2,7 @@
   "name": "a11yforge",
   "version": "0.0.0",
   "private": true,
-  "description": "A11yForge — autonomous accessibility engineering (hackathon build)",
+  "description": "A11yForge: autonomous accessibility engineering (hackathon build)",
   "packageManager": "pnpm@10.34.9",
   "scripts": {
     "dev": "pnpm --filter @a11yforge/web --filter @a11yforge/api -r --parallel dev",
@@ -20,6 +20,7 @@
     "recover:fixture": "pnpm --filter @a11yforge/engine recover:fixture",
     "demo:export": "pnpm --filter @a11yforge/engine demo:export",
     "demo:validate": "pnpm --filter @a11yforge/engine demo:validate",
+    "eval:fixtures": "pnpm --filter @a11yforge/engine eval:fixtures",
     "explore": "pnpm --filter @a11yforge/engine explore",
     "start": "pnpm --filter @a11yforge/web --filter @a11yforge/api -r --parallel start",
     "test:engine": "pnpm --filter @a11yforge/engine test",
@@ -33,6 +34,6 @@
     "typescript-eslint": "^8.49.1"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.18"
   }
 }
