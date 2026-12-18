@@ -1,10 +1,8 @@
 # A11yForge
 
-A11yForge detects accessibility failures in a real browser using Playwright and axe-core, uses an OpenAI-compatible model endpoint (default: Meta `muse-spark-1.3-contributor`) to propose bounded source edits, and accepts a repair only after isolated deterministic build, typecheck, browser replay, and regression checks pass.
+A11yForge detects accessibility issues in web applications, traces failures to source code, and uses a language model to propose targeted repairs. Each proposed change is checked through browser replay, compilation, and accessibility regression tests.
 
 **[Watch the 2:28 demo video](https://cdn.jsdelivr.net/gh/Amirtheshwaran/a11yforge@0b3fc25a0f02d2c4b63cff94f7ffef5f43d29224/submission-assets/video/a11yforge-demo.mp4)** ([transcript](https://github.com/Amirtheshwaran/a11yforge/blob/275e56b3d01e7e6005a7cad66d640b1f3ce45a9a/submission-assets/video/a11yforge-demo-transcript.md)) · [Run locally](#run-locally) · [Detection vs. repair](#detection-proposed-repairs-and-verified-repairs) · [Evaluation harness](#deterministic-fixture-evaluation) · [Limitations](#limitations)
-
-*Note: The temporary hackathon ngrok deployment is offline (returns HTTP 404). Use the recorded demo video above or run `/console` locally without an API key.*
 
 ![Recorded repair run: the first proposed repair rejected on strict TypeScript output](https://raw.githubusercontent.com/Amirtheshwaran/a11yforge/275e56b3d01e7e6005a7cad66d640b1f3ce45a9a/submission-assets/screenshots/06-first-fix-rejected.png)
 
@@ -80,7 +78,9 @@ This harness ([`packages/engine/src/eval-fixtures.ts`](packages/engine/src/eval-
 
 Measured local run (Node `v24.13.1`, Windows 11, Chromium headless shell, 34,413 ms total):
 - Baseline findings detected: `4` (`button-name`, `color-contrast`, `image-alt`, `label`)
-- Repair attempts evaluated: `7` (`1` verified, `6` rejected, `2` regression failures; `allExpectedOutcomesMatched: true`)
+- Repair attempts evaluated: `7` (`1` verified, `6` rejected, `2` regression failures; all `7` cases matched their expected verifier outcome)
+
+These seven matched expectations confirm that the verifier gates accept and reject each fixture case as designed. They do **not** represent a 100% live AI repair success rate, because the inputs are committed recorded proposals and synthetic negative cases rather than fresh model outputs.
 
 | Case | Expected | Actual | Reason | Time (ms) |
 | --- | --- | --- | --- | ---: |
