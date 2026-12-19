@@ -7,6 +7,7 @@ import {
   RepairProposalSchema,
   type RepairProposal,
 } from "@a11yforge/shared";
+import { checkShopBaseline } from "./verify/shop-baseline.js";
 import { findWorkspaceRoot } from "./scanner/workspace.js";
 import { startFixtureServer } from "./scanner/fixture-server.js";
 import { runAxeScan } from "./scanner/scan.js";
@@ -462,7 +463,8 @@ async function main(): Promise<void> {
     const verifiedRepairs = results.filter((r) => r.actual === "VERIFIED").length;
     const regressionFailures = results.filter((r) => r.actual === "REGRESSION_FAILED").length;
     const rejectedRepairs = results.filter((r) => r.actual !== "VERIFIED").length;
-    const allMatched = results.every((r) => r.matched);
+    const baselineCheck = checkShopBaseline(baseline.findings.map((f) => f.ruleId));
+    const allMatched = baselineCheck.matched && results.length > 0 && results.every((r) => r.matched);
 
     const report = {
       mode: "deterministic-fixture-replay",
@@ -471,6 +473,7 @@ async function main(): Promise<void> {
       baselineFixture: "fixtures/broken-shop",
       baselineFindingsCount: baseline.findings.length,
       baselineRuleIds,
+      baselineCheck,
       repairAttempts: results.length,
       verifiedRepairs,
       rejectedRepairs,
