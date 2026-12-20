@@ -21,6 +21,7 @@
     "recover:fixture": "pnpm --filter @a11yforge/engine recover:fixture",
     "demo:export": "pnpm --filter @a11yforge/engine demo:export",
     "demo:validate": "pnpm --filter @a11yforge/engine demo:validate",
+    "demo:site": "node deploy/static-demo.mjs",
     "eval:fixtures": "pnpm --filter @a11yforge/engine eval:fixtures",
     "explore": "pnpm --filter @a11yforge/engine explore",
     "start": "pnpm --filter @a11yforge/web --filter @a11yforge/api -r --parallel start",

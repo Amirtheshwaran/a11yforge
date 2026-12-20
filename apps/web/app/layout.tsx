@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import { ForgeNav } from "@/components/forge-nav";
+import { STATIC_DEMO } from "@/lib/site";
 import "./globals.css";
 import "./spatial.css";
 import "./tour.css";
@@ -31,8 +32,7 @@ export default function RootLayout({
             <span>Find. Fix. Prove accessibility.</span>
             <span>
               <Link href="/console">Recorded demo</Link>
-              {" · "}
-              <Link href="/connect">Connect source</Link>
+              {!STATIC_DEMO && <>{" · "}<Link href="/connect">Connect source</Link></>}
             </span>
           </div>
         </footer>

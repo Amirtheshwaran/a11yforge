@@ -53,6 +53,7 @@ import { foldLiveEvidence, formatTokens } from "../../lib/live-evidence";
 import { BeforeAfter, DemoReplay } from "../../components/demo-replay";
 import { RecordedExperience } from "@/components/spatial-tour/recorded-experience";
 import { SiteCheck } from "@/components/site-check";
+import { RUN_LOCALLY_URL, STATIC_DEMO } from "@/lib/site";
 
 type LoadState =
   | { kind: "loading" }
@@ -299,7 +300,7 @@ function RecordedConsole() {
         </p>
       </div>
 
-      <details className="live-repair-disclosure">
+      {!STATIC_DEMO && <details className="live-repair-disclosure">
       <summary>Run a live repair on the controlled fixture</summary>
       <Card className="live-panel" aria-labelledby="h-live">
         <CardHeader className="p-0">
@@ -531,7 +532,7 @@ function RecordedConsole() {
           )}
       </Card>
 
-      </details>
+      </details>}
 
       <Separator className="my-7" />
 
@@ -1129,7 +1130,7 @@ function RecordedConsole() {
             </CardDescription>
             <p style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
               <Button asChild>
-                <a href="/">
+                <a href={STATIC_DEMO ? RUN_LOCALLY_URL : "/"}>
                   Test your own site
                 </a>
               </Button>

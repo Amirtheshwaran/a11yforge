@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { STATIC_DEMO } from "../lib/site";
 
 const LINKS = [
-  { href: "/#check-site", label: "Scan a site" },
+  ...(STATIC_DEMO ? [] : [{ href: "/#check-site", label: "Scan a site" }]),
   { href: "/console", label: "Demo" },
-] as const;
+];
 
 const GITHUB_URL = "https://github.com/Amirtheshwaran/a11yforge";
 

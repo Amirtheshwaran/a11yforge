@@ -15,6 +15,7 @@ import {
   type RunSummary,
   type RunViewModel,
 } from "@a11yforge/shared";
+import { STATIC_DEMO } from "./site";
 
 export type { ApiHealth, ExampleScan, ExampleScanList, ExplorationEvent, ExplorationRun, LiveRunEvent, LiveRunStatus, RunSummary, RunViewModel };
 
@@ -25,7 +26,7 @@ export function apiBase(): string {
 }
 
 async function getJson(path: string): Promise<unknown> {
-  const res = await fetch(`${apiBase()}${path}`, { cache: "no-store" });
+  const res = await fetch(`${apiBase()}${path}${STATIC_DEMO ? ".json" : ""}`, { cache: "no-store" });
   if (!res.ok) {
     let detail = res.statusText;
     try {
@@ -41,6 +42,7 @@ async function getJson(path: string): Promise<unknown> {
 
 /** Deployment health: safe booleans only (never keys, paths, or env values). */
 export async function fetchHealth(): Promise<ApiHealth | null> {
+  if (STATIC_DEMO) return null;
   try {
     const body = (await getJson("/health")) as ApiHealth;
     if (
@@ -236,6 +238,7 @@ export async function cancelExploration(runId: string): Promise<void> {
 
 /** Saved example scans for the home page gallery; empty when none are seeded or the API is down. */
 export async function fetchExamples(): Promise<ExampleScanList> {
+  if (STATIC_DEMO) return { generatedAt: null, examples: [] };
   try {
     return ExampleScanListSchema.parse(await getJson("/examples"));
   } catch {

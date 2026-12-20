@@ -4,7 +4,7 @@ Finds keyboard and screen reader problems in a web app, traces them to the sourc
 
 [![CI](https://github.com/Amirtheshwaran/a11yforge/actions/workflows/ci.yml/badge.svg)](https://github.com/Amirtheshwaran/a11yforge/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**[Watch the demo (2:28)](https://cdn.jsdelivr.net/gh/Amirtheshwaran/a11yforge@0b3fc25a0f02d2c4b63cff94f7ffef5f43d29224/submission-assets/video/a11yforge-demo.mp4)** · [Transcript](https://github.com/Amirtheshwaran/a11yforge/blob/275e56b3d01e7e6005a7cad66d640b1f3ce45a9a/submission-assets/video/a11yforge-demo-transcript.md)
+**[Step through a recorded repair](https://amirtheshwaran.github.io/a11yforge/console/)** · **[Watch the demo (2:28)](https://cdn.jsdelivr.net/gh/Amirtheshwaran/a11yforge@0b3fc25a0f02d2c4b63cff94f7ffef5f43d29224/submission-assets/video/a11yforge-demo.mp4)** · [Transcript](https://github.com/Amirtheshwaran/a11yforge/blob/275e56b3d01e7e6005a7cad66d640b1f3ce45a9a/submission-assets/video/a11yforge-demo-transcript.md)
 
 ![The model's first fix is rejected because it fails strict TypeScript](https://raw.githubusercontent.com/Amirtheshwaran/a11yforge/275e56b3d01e7e6005a7cad66d640b1f3ce45a9a/submission-assets/screenshots/06-first-fix-rejected.png)
 

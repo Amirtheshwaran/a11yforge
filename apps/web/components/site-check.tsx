@@ -4,9 +4,25 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { fetchHealth, startExploration } from "../lib/api";
+import { RUN_LOCALLY_URL, STATIC_DEMO } from "../lib/site";
 import { normalizeWebsiteUrl } from "../lib/website-url";
 
-export function SiteCheck({ context = "demo" }: { context?: "landing" | "demo" }): React.JSX.Element {
+interface SiteCheckProps { context?: "landing" | "demo" }
+
+export function SiteCheck(props: SiteCheckProps): React.JSX.Element {
+  return STATIC_DEMO ? <RunLocally /> : <SiteCheckForm {...props} />;
+}
+
+function RunLocally(): React.JSX.Element {
+  return <section id="check-site" className="site-check-section" aria-labelledby="check-site-title">
+    <p className="mono-label">YOUR WEBSITE</p>
+    <h2 id="check-site-title">Check your own website.</h2>
+    <p>Scans need a real browser on a server, so this page only plays the recording. Run A11yForge on your machine to scan a site of your own.</p>
+    <p><a href={RUN_LOCALLY_URL}>How to run it <span aria-hidden="true">↗</span></a></p>
+  </section>;
+}
+
+function SiteCheckForm({ context = "demo" }: SiteCheckProps): React.JSX.Element {
   const router = useRouter();
   const [url, setUrl] = useState("");
   const [starting, setStarting] = useState(false);

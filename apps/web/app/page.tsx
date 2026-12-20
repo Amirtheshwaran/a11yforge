@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ExampleScans } from "../components/example-scans";
 import { SiteCheck } from "../components/site-check";
+import { STATIC_DEMO } from "../lib/site";
 
 export default function Home(): React.JSX.Element {
   return <main className="product-home">
@@ -9,8 +10,10 @@ export default function Home(): React.JSX.Element {
         <p className="tour-eyebrow">ACCESSIBILITY, MADE VISIBLE</p>
         <h1 id="product-title">See where your website is hard to use.</h1>
         <p className="product-description">A11yForge tests your website in a real browser, shows where accessibility problems happen, and traces supported repairs from evidence to proof.</p>
-        <div className="product-actions"><a className="product-primary-action" href="#check-site">Check my website <span aria-hidden="true">→</span></a><Link href="/console">Watch the demo <span aria-hidden="true">↗</span></Link></div>
-        <p className="product-note">See the full repair story on the demo page, then explore your own website’s findings.</p>
+        <div className="product-actions">{STATIC_DEMO
+          ? <Link className="product-primary-action" href="/console">Watch a recorded repair <span aria-hidden="true">→</span></Link>
+          : <><a className="product-primary-action" href="#check-site">Check my website <span aria-hidden="true">→</span></a><Link href="/console">Watch the demo <span aria-hidden="true">↗</span></Link></>}</div>
+        {!STATIC_DEMO && <p className="product-note">See the full repair story on the demo page, then explore your own website’s findings.</p>}
       </div>
       <ol className="product-capabilities" aria-label="What A11yForge can do">
         <li><span aria-hidden="true">01</span><div><h2>Test real interactions.</h2><p>A real browser checks accessibility patterns and keyboard behavior.</p></div></li>

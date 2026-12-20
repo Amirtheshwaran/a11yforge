@@ -13,7 +13,16 @@ const singlePortConfig = {
   },
 };
 
+/** The GitHub Pages copy, built by deploy/static-demo.mjs. */
+const staticDemoConfig = {
+  output: "export",
+  basePath: process.env["NEXT_PUBLIC_BASE_PATH"],
+  trailingSlash: true,
+};
+
 /** @type {import('next').NextConfig} */
-const nextConfig = apiProxyTarget ? singlePortConfig : {};
+const nextConfig = process.env["NEXT_PUBLIC_STATIC_DEMO"] === "1"
+  ? staticDemoConfig
+  : apiProxyTarget ? singlePortConfig : {};
 
 export default nextConfig;
