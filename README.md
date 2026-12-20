@@ -28,7 +28,7 @@ flowchart LR
 
 ## Testing the checks
 
-`pnpm eval:fixtures` feeds seven fixes to the checks: one good, six broken in different ways. They accept the good one and reject the rest. CI runs that along with over 400 tests.
+`pnpm eval:fixtures` feeds seven fixes to the checks: one good, six broken in different ways. They accept the good one and reject the rest. CI runs that along with the full test suite.
 
 This measures the checks, not how often the model is right. The recorded runs, token counts and caveats are in the [engine README](packages/engine/README.md).
 
