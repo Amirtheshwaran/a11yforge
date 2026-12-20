@@ -2,6 +2,7 @@
   "name": "a11yforge",
   "version": "0.0.0",
   "private": true,
+  "license": "MIT",
   "description": "A11yForge: autonomous accessibility engineering (hackathon build)",
   "packageManager": "pnpm@10.34.9",
   "scripts": {
