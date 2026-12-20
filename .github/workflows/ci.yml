@@ -28,6 +28,7 @@ jobs:
       - run: pnpm --filter @a11yforge/web test
       - run: pnpm --filter @a11yforge/api test
       - run: pnpm demo:validate
+      - run: pnpm eval:fixtures
 
   image:
     runs-on: ubuntu-latest
