@@ -49,6 +49,8 @@ pnpm eval:fixtures
 
 This harness ([`packages/engine/src/eval-fixtures.ts`](src/eval-fixtures.ts)) executes real strict `tsc --noEmit`, `vite build`, Playwright forward `Tab` and reverse `Shift+Tab` replay, and `axe-core` regression diffs against `fixtures/broken-shop` using the committed recorded proposals plus synthetic negative cases. It is **not** a live model evaluation (`paidApiCalls: 0`).
 
+The command exits with a failure if the broken shop no longer produces one finding per expected rule, if no repairs run, or if a repair verdict changes. Check `baselineCheck.missing` and `baselineCheck.unexpected` in the JSON report before investigating repair failures.
+
 Measured local run (Node `v24.13.1`, Windows 11, Chromium headless shell, 34,413 ms total):
 - Baseline findings detected: `4` (`button-name`, `color-contrast`, `image-alt`, `label`)
 - Repair attempts evaluated: `7` (`1` verified, `6` rejected, `2` regression failures; all `7` cases matched their expected verifier outcome)
