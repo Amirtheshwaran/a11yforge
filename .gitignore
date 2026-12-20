@@ -23,6 +23,7 @@ stitch_remix_of_a11yforge_autonomous_accessibility_platform/
 # Local-only notes, docs and submission assets
 *.md
 !/README.md
+!/packages/engine/README.md
 /docs/
 /submission-assets/
 /stitch_a11yforge_autonomous_accessibility_platform/
