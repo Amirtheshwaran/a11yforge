@@ -2,10 +2,10 @@
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useState } from "react";
-import type { ElementHighlight, ExplorationFinding } from "@a11yforge/shared";
+import { pageNameOf, type ElementHighlight, type ExplorationFinding } from "@a11yforge/shared";
 import { explorationShotSrc } from "../../lib/api";
 import { isDrawableHighlight, poseFor, toPercentBox } from "../../lib/overlay";
-import { pageNameOf, unseenNote } from "../../lib/problems";
+import { unseenNote } from "../../lib/problems";
 
 export interface Place {
   src: string;

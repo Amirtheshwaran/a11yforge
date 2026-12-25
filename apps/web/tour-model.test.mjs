@@ -1,7 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { ExplorationFindingSchema } from "@a11yforge/shared";
-import { problemsOf } from "./lib/problems.ts";
+import { ExplorationFindingSchema, problemsOf } from "@a11yforge/shared";
 import { liveTourModel, tourSegment } from "./lib/tour-model.ts";
 
 const SITE = "https://shop.test";

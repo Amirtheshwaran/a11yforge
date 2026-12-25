@@ -1,5 +1,5 @@
+import { statusTextOf, type Problem } from "@a11yforge/shared";
 import { CircleCheck, CircleDashed, UserRound } from "lucide-react";
-import { statusTextOf, type Problem } from "../../lib/problems";
 
 /** What came of the fix, with a sign that does not depend on color. */
 export function FixStatus({ problem }: { problem: Problem }): React.JSX.Element | null {

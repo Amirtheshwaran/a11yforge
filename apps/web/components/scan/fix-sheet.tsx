@@ -2,8 +2,7 @@
 
 import { X } from "lucide-react";
 import { useEffect, useRef } from "react";
-import type { ExplorationRun, SourceReport } from "@a11yforge/shared";
-import { placesOf, type Problem } from "../../lib/problems";
+import { placesOf, type ExplorationRun, type Problem, type SourceReport } from "@a11yforge/shared";
 import { FixDetails } from "./fix-details";
 import { FixStatus } from "./fix-status";
 

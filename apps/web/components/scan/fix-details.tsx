@@ -2,9 +2,8 @@
 
 import { Check } from "lucide-react";
 import { useMemo, useState } from "react";
-import { criterionOf, type ExplorationRun, type SourceReport } from "@a11yforge/shared";
+import { criterionOf, noteOf, pageNameOf, type Change, type ExplorationRun, type Problem, type SourceReport } from "@a11yforge/shared";
 import { explorationShotSrc } from "../../lib/api";
-import { noteOf, pageNameOf, type Change, type Problem } from "../../lib/problems";
 import { CodeChange } from "./code-block";
 import { CopyButton } from "./copy-button";
 import { Heard } from "./heard";

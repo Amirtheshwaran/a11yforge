@@ -2,10 +2,9 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { ExplorationRunSchema, SourceReportSchema } from "@a11yforge/shared";
+import { ExplorationRunSchema, problemsOf, SourceReportSchema } from "@a11yforge/shared";
 import { codeHeadlineOf, commandFor, guessesIn, inCodeOf, patchNameOf, placeNoteOf } from "./lib/code-places.ts";
 import { fixListOf } from "./lib/fix-list.ts";
-import { problemsOf } from "./lib/problems.ts";
 
 /** What the results page says about the site's own code. */
 

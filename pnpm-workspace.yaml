@@ -2,3 +2,6 @@ packages:
   - "apps/*"
   - "packages/*"
   - "fixtures/*"
+# It works without its install script. Without this line, pnpm shows a warning about it.
+ignoredBuiltDependencies:
+  - esbuild

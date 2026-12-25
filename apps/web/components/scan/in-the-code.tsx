@@ -1,7 +1,6 @@
-import type { SourcePlace, SourceReport } from "@a11yforge/shared";
+import type { Problem, SourcePlace, SourceReport } from "@a11yforge/shared";
 import { dedent } from "../../lib/code-diff";
 import { inCodeOf, placeNoteOf } from "../../lib/code-places";
-import type { Problem } from "../../lib/problems";
 import { CodeChange } from "./code-block";
 
 const FIRST_PLACES = 8;

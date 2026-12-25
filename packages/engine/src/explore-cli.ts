@@ -12,7 +12,7 @@ import { randomUUID } from "node:crypto";
 import { stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { fixesCutShort, wordsForRule, type ExplorationFinding, type ExplorationRun, type SourceReport } from "@a11yforge/shared";
+import { headlineOf, limitsOf, problemsOf, statusTextOf, type ExplorationRun, type Problem, type SourceReport } from "@a11yforge/shared";
 import { MissingBrowserError } from "./browser.js";
 import { runExploration } from "./explore/orchestrator.js";
 import { isPrivateTargetsAllowed } from "./explore/target.js";
@@ -48,8 +48,10 @@ function readOptions(): { url: string; maxPages: number; source: string | null; 
 
 /** Found out before the scan, which takes a while. */
 async function readerFor(source: string): Promise<(run: ExplorationRun) => Promise<SourceReport>> {
-  const isFolder = await stat(source).then((found) => found.isDirectory(), () => false);
-  if (isFolder) return (run) => findInFolder(run, source);
+  // pnpm runs this in the folder of the engine, and says where it was started.
+  const folder = resolve(process.env["INIT_CWD"] ?? "", source);
+  const isFolder = await stat(folder).then((found) => found.isDirectory(), () => false);
+  if (isFolder) return (run) => findInFolder(run, folder);
   try {
     repositoryAt(source);
   } catch (error) {
@@ -58,31 +60,26 @@ async function readerFor(source: string): Promise<(run: ExplorationRun) => Promi
   return (run) => findInRepository(run, source);
 }
 
-const isProblem = ({ category }: ExplorationFinding): boolean => category === "confirmed-failure" || category === "automated-finding";
-
-const resultOf = ({ fix, pageUrl }: ExplorationFinding, { limitations }: ExplorationRun): string =>
-  fix === null ? (fixesCutShort(limitations).has(pageUrl) ? "no fix has been tested yet" : "a person has to decide") : fix.status === "proven" ? "fix tested, it works" : `fix tested, it solves ${fix.fixed} of ${fix.total}`;
-
-function showProblems(run: ExplorationRun): void {
-  const problems = run.findings.filter(isProblem);
-  const pages = `${run.pagesVisited.length} ${run.pagesVisited.length === 1 ? "page" : "pages"} checked`;
-  console.log(`\n${pages}. ${problems.length === 0 ? "These checks found no problems. That is a good sign, but not a guarantee." : `${problems.length} ${problems.length === 1 ? "problem" : "problems"}:`}`);
-  for (const finding of problems) {
-    console.log(`  - ${finding.title.replace(/\.$/, "")}: ${resultOf(finding, run)}${finding.wcag.length === 0 ? " (good practice, not required by WCAG)" : ""}`);
-    console.log(`    ${finding.pageUrl}`);
+function showProblems(run: ExplorationRun, problems: Problem[]): void {
+  const { title, text } = headlineOf(run, problems);
+  console.log(`\n${run.pagesVisited.length} ${run.pagesVisited.length === 1 ? "page" : "pages"} checked. ${title}${text === "" ? "" : `\n${text}`}\n`);
+  for (const problem of problems) {
+    console.log(`  ${problem.number}. ${problem.title.replace(/\.$/, "")}${problem.goodPractice ? " (good practice, not required by WCAG)" : ""}`);
+    console.log(`     ${statusTextOf(problem)}`);
+    for (const { url } of problem.pages) console.log(`     ${url}`);
   }
-  if (run.limitations.length > 0) console.log("\nNot checked:");
-  for (const { message, pageUrl } of run.limitations) {
-    console.log(`  - ${message}`);
-    if (pageUrl !== "" && !message.includes(pageUrl)) console.log(`    ${pageUrl}`);
+  const limits = limitsOf(run);
+  if (limits.length > 0) console.log(`${problems.length === 0 ? "" : "\n"}What this cannot tell you:`);
+  for (const limit of limits) {
+    console.log(`  - ${limit.text}`);
+    for (const url of limit.pages) console.log(`    ${url}`);
   }
 }
 
-function showSource(run: ExplorationRun, report: SourceReport, patchFile: string): void {
+function showSource(problems: Problem[], report: SourceReport, patchFile: string): void {
   console.log(`\nIn the code of ${report.repository}${report.revision === null ? "" : ` at ${report.revision.slice(0, 7)}`} (${report.files} files read${report.complete ? "" : ", some were left out because of their size"}):`);
   for (const { problem, places, missing } of report.problems) {
-    const title = wordsForRule(problem, places.length + missing)?.title ?? run.findings.find((finding) => finding.problem === problem)?.title ?? problem;
-    console.log(`  ${title.replace(/\.$/, "")}`);
+    console.log(`  ${(problems.find(({ kind }) => kind === problem)?.title ?? problem).replace(/\.$/, "")}`);
     for (const { file, line, url, changed, note, sure } of places) {
       console.log(`    ${sure ? "" : "maybe "}${url ?? `${file}:${line}`}${changed === null ? "  change by hand" : ""}`);
       if (note !== "") console.log(`      ${note}`);
@@ -118,15 +115,16 @@ async function main(): Promise<void> {
     process.exitCode = 1;
     return;
   }
-  showProblems(run);
+  const problems = problemsOf(run);
+  showProblems(run, problems);
   if (readSource !== null) {
     const report = await readSource(run);
     const patchFile = join(runsDir, runId, "fixes.patch");
     if (report.patch !== "") await writeFile(patchFile, report.patch);
-    showSource(run, report, patchFile);
+    showSource(problems, report, patchFile);
   }
   console.log(`\nThe whole result is in ${join(runsDir, runId)}`);
-  if (strict && run.findings.some((finding) => isProblem(finding) && finding.wcag.length > 0)) process.exitCode = 1;
+  if (strict && problems.some(({ goodPractice }) => !goodPractice)) process.exitCode = 1;
 }
 
 try {

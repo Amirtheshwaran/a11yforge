@@ -1,5 +1,5 @@
-import type { ExplorationRun, SourcePlace, SourceReport } from "@a11yforge/shared";
-import { hostOf, type Problem } from "./problems.ts";
+import type { ExplorationRun, Problem, SourcePlace, SourceReport } from "@a11yforge/shared";
+import { hostOf } from "./problems.ts";
 
 /** What the results page says about the code of the website, once it has been read. */
 

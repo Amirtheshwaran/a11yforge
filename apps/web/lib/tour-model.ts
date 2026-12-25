@@ -1,7 +1,7 @@
-import { nameOfStep, passedAll, type ElementHighlight, type ExplorationRun, type RepairCheck, type RepairRecord, type Walk, type WalkStep } from "@a11yforge/shared";
+import { headlineOf, nameOfStep, passedAll, placesOf, type ElementHighlight, type ExplorationRun, type Problem, type RepairCheck, type RepairRecord, type Walk, type WalkStep } from "@a11yforge/shared";
 import { dateOf } from "./dates.ts";
 import { isDrawableHighlight } from "./overlay.ts";
-import { headlineOf, isExample, placesOf, siteNameOf, type Problem } from "./problems.ts";
+import { isExample, siteNameOf } from "./problems.ts";
 import { boxOf, changedFiles, CHECK_NAMES, linesOf, quote, resultOf, roundOf, titleOfTry } from "./repair.ts";
 
 /** An "interaction" shows the way focus went. */

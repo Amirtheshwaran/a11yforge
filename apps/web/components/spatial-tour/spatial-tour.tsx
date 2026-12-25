@@ -1,9 +1,9 @@
 "use client";
 
+import type { Problem } from "@a11yforge/shared";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Problem } from "../../lib/problems";
 import type { TourChapter, TourModel } from "../../lib/tour-model";
 import type { TourMotion } from "./SpatialScene";
 import { CheckList } from "../repair/check-list";

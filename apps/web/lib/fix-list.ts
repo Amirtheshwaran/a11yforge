@@ -1,7 +1,7 @@
-import { criterionOf, type ExplorationRun, type SourceReport } from "@a11yforge/shared";
+import { criterionOf, headlineOf, limitsOf, noteOf, pageNameOf, placesOf, statusTextOf, type Change, type ExplorationRun, type Problem, type SourceReport } from "@a11yforge/shared";
 import { inCodeOf } from "./code-places.ts";
 import { dateOf } from "./dates.ts";
-import { headlineOf, hostOf, limitsOf, noteOf, pageNameOf, placesOf, statusTextOf, type Change, type Problem } from "./problems.ts";
+import { hostOf } from "./problems.ts";
 
 /** The results as one Markdown file, for a developer or a coding assistant to work from. */
 

@@ -1,8 +1,9 @@
 "use client";
 
+import { hasCompletedChecks, headlineOf, problemsOf } from "@a11yforge/shared";
 import { useEffect, useRef } from "react";
 import { explorationShotSrc } from "../../lib/api";
-import { hasCompletedChecks, headlineOf, hostOf, problemsOf, siteNameOf } from "../../lib/problems";
+import { hostOf, siteNameOf } from "../../lib/problems";
 import { SiteCheckForm } from "../site-check";
 import { LiveScan } from "./live-scan";
 import { Results } from "./results";

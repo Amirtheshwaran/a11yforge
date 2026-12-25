@@ -3,10 +3,10 @@
 import { Check } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import type { ExplorationRun } from "@a11yforge/shared";
+import { problemsOf, type ExplorationRun } from "@a11yforge/shared";
 import { explorationShotSrc, fetchExploration } from "../lib/api";
 import { dateOf } from "../lib/dates";
-import { problemsOf, showcasesOf } from "../lib/problems";
+import { showcasesOf } from "../lib/problems";
 import { CodeChange } from "./scan/code-block";
 import { Heard } from "./scan/heard";
 

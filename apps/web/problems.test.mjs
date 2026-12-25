@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { ExplorationFindingSchema } from "@a11yforge/shared";
-import { checksOf, headlineOf, kindOf, limitsOf, noteOf, pageNameOf, placesOf, problemsOf, showcasesOf, statusTextOf, unseenNote } from "./lib/problems.ts";
+import { checksOf, ExplorationFindingSchema, headlineOf, kindOf, limitsOf, noteOf, pageNameOf, placesOf, problemsOf, statusTextOf } from "@a11yforge/shared";
+import { showcasesOf, unseenNote } from "./lib/problems.ts";
 
 const SITE = "https://shop.test";
 const BOX = { screenshot: "one.png", x: 10, y: 10, width: 50, height: 20, viewportWidth: 1280, viewportHeight: 720, label: "image", selector: "img" };

@@ -3,6 +3,7 @@ export * from "./diagnosis.js";
 export * from "./evidence.js";
 export * from "./explore.js";
 export * from "./health.js";
+export * from "./problems.js";
 export * from "./repair.js";
 export * from "./repair-record.js";
 export * from "./source.js";

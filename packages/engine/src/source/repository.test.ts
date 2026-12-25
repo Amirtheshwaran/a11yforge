@@ -47,7 +47,7 @@ describe("the address of a repository", () => {
   });
 
   it("is refused when it is something else, with a reason that anyone understands", () => {
-    for (const address of ["", "my website", "https://github.com", "https://github.com/owner", "file:///etc/passwd", "ftp://github.com/owner/site", "/home/me/site", "https://github.com/../../etc"]) {
+    for (const address of ["", "my website", "https://github.com", "https://github.com/owner", "file:///etc/passwd", "ftp://github.com/owner/site", "/home/me/site", "https://github.com/../../etc", "owner/site", "./site", "../site"]) {
       assert.throws(() => repositoryAt(address), /does not look like the address of a Git repository/, address);
     }
     assert.throws(() => repositoryAt("https://me:secret@github.com/owner/site"), (error: Error) => /password/.test(error.message) && !error.message.includes("secret"));

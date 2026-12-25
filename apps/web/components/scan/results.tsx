@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import type { ExplorationRun } from "@a11yforge/shared";
+import { problemsOf, type ExplorationRun, type Problem } from "@a11yforge/shared";
 import { explorationShotSrc } from "../../lib/api";
-import { problemsOf, type Problem } from "../../lib/problems";
 import { liveTourModel } from "../../lib/tour-model";
 import { SpatialTour } from "../spatial-tour/spatial-tour";
 import { FixSheet } from "./fix-sheet";

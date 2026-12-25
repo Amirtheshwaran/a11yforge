@@ -1,7 +1,7 @@
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,11 +9,13 @@ import { openTestSite, pageOf, type TestSite } from "./explore/test-support.js";
 
 const PAGE = pageOf(`<h2>Ceramic mug</h2> <button type="button" class="add-to-cart" style="width: 40px; height: 40px"></button>`);
 
+const ADVICE = (next: string): string => `<!doctype html><html lang="en"><head><title>Shop</title></head><body><h1>Shop</h1><a href="${next}">Next</a></body></html>`;
+
 describe("the command line", () => {
   let site: TestSite;
   let folder = "";
   const run = (...args: string[]): Promise<{ code: number; output: string }> => new Promise((done) => {
-    execFile(process.execPath, [fileURLToPath(new URL("./explore-cli.js", import.meta.url)), ...args], { env: { ...process.env, A11YFORGE_RUNS_DIR: join(folder, "runs") }, timeout: 60_000 }, (error, stdout, stderr) => {
+    execFile(process.execPath, [fileURLToPath(new URL("./explore-cli.js", import.meta.url)), ...args], { env: { ...process.env, INIT_CWD: folder, A11YFORGE_RUNS_DIR: join(folder, "runs") }, timeout: 60_000 }, (error, stdout, stderr) => {
       done({ code: error === null ? 0 : Number(error.code ?? 1), output: `${stdout}${stderr}` });
     });
   });
@@ -21,10 +23,13 @@ describe("the command line", () => {
     site = await openTestSite({
       "/": PAGE,
       "/first": pageOf('<a href="/second">Second</a> <a href="/gone">Gone</a>'),
+      "/advice": ADVICE("/more"),
+      "/more": ADVICE("/advice"),
       "/second": pageOf('<button type="button">Buy now</button>'),
     });
     folder = await mkdtemp(join(tmpdir(), "a11yforge-cli-"));
-    await writeFile(join(folder, "index.html"), PAGE);
+    await mkdir(join(folder, "shop"));
+    await writeFile(join(folder, "shop", "index.html"), PAGE);
   });
   after(async () => {
     await site.close();
@@ -39,15 +44,24 @@ describe("the command line", () => {
   });
 
   it("lists the problems, where they are in the code, and writes the patch", async () => {
-    const { code, output } = await run("--url", `${site.origin}/`, "--allow-private", "--source", folder);
+    // pnpm runs this somewhere else, and says in INIT_CWD where it was started.
+    const { code, output } = await run("--url", `${site.origin}/`, "--allow-private", "--source", "./shop");
     assert.equal(code, 0, output);
-    assert.match(output, /A button has no name.*fix tested, it works/i);
+    assert.match(output, /1 page checked\. 1 problem, and a fix that works\.\n/);
+    assert.match(output, /1\. A button has no name\n +Fix tested\. It works\.\n/);
     assert.match(output, /index\.html:\d+/);
     assert.match(output, /"Add to cart"/, "a guess is shown, so it can be checked");
     const [runId = ""] = await readdir(join(folder, "runs"));
     const patch = join(folder, "runs", runId, "fixes.patch");
     assert.ok(output.includes(patch), "says where the patch is");
     assert.match(await readFile(patch, "utf8"), /aria-label="Add to cart"/);
+  });
+
+  it("says the same as the app: advice is no failure, and what is on two pages is one thing", async () => {
+    const { code, output } = await run("--url", `${site.origin}/advice`, "--allow-private", "--strict");
+    assert.equal(code, 0, "advice does not stop a build");
+    assert.match(output, /\n2 pages checked\. No WCAG failures found\. 2 things could be better\.\n/);
+    assert.match(output, new RegExp(`2 pages or embedded parts do not mark their main part \\(good practice, not required by WCAG\\)\\n.*\\n +${site.origin}/advice\\n +${site.origin}/more\\n`));
   });
 
   it("can fail a build", async () => {
@@ -69,9 +83,11 @@ describe("the command line", () => {
   });
 
   it("says when there is no code to read", async () => {
-    const { code, output } = await run("--url", `${site.origin}/`, "--allow-private", "--source", join(folder, "nothing-here"));
-    assert.equal(code, 2);
-    assert.match(output, /nothing-here is not a folder/);
-    assert.doesNotMatch(output, /Opening/, "found out before the scan");
+    for (const source of [join(folder, "nothing-here"), "code/nothing-here"]) {
+      const { code, output } = await run("--url", `${site.origin}/`, "--allow-private", "--source", source);
+      assert.equal(code, 2);
+      assert.match(output, /nothing-here is not a folder/);
+      assert.doesNotMatch(output, /Opening/, "found out before the scan");
+    }
   });
 });

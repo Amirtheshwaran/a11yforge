@@ -1,8 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { ExplorationFindingSchema } from "@a11yforge/shared";
+import { ExplorationFindingSchema, problemsOf } from "@a11yforge/shared";
 import { fixListNameOf, fixListOf } from "./lib/fix-list.ts";
-import { problemsOf } from "./lib/problems.ts";
 
 /** The list a developer, or a coding assistant, gets to work from. */
 

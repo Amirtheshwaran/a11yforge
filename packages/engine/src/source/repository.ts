@@ -45,9 +45,12 @@ const BRANCH_PAGES: Record<string, RegExp> = {
 /** Accepts an address the way people copy it: from the browser, from the "Clone" button, or typed. */
 export function repositoryAt(address: string): RepositoryAddress {
   const text = address.trim().replace(/^(?:ssh:\/\/)?git@([^:/\s]+)[:/]/, "https://$1/");
+  const isWhole = /^[a-z][a-z\d+.-]*:\/\//i.test(text);
+  // "owner/site" and "../site" do not say where that is.
+  if (!isWhole && !/^[^/.]+\.[^/]/.test(text)) throw notAnAddress();
   let url: URL;
   try {
-    url = new URL(/^[a-z][a-z\d+.-]*:\/\//i.test(text) ? text : `https://${text}`);
+    url = new URL(isWhole ? text : `https://${text}`);
   } catch {
     throw notAnAddress();
   }

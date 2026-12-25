@@ -3,10 +3,9 @@
 import { Check, ChevronDown, Download, Minus } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import type { ExplorationRun, SourceReport, Topic } from "@a11yforge/shared";
+import { checksOf, limitsOf, pageNameOf, placesOf, TOPIC_NAMES, type ExplorationRun, type Problem, type SourceReport, type Topic } from "@a11yforge/shared";
 import { download } from "../../lib/download";
 import { fixListNameOf, fixListOf } from "../../lib/fix-list";
-import { checksOf, limitsOf, pageNameOf, placesOf, TOPIC_NAMES, type Problem } from "../../lib/problems";
 import { CodePanel } from "./code-panel";
 import { CopyButton } from "./copy-button";
 import { FixDetails } from "./fix-details";
