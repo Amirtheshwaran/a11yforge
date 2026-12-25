@@ -36,7 +36,6 @@ const TABLE = "Screen readers cannot connect the cells with their headers.";
 const NESTED_PART = "Screen readers may leave it out of their list of page parts.";
 const TWICE = "Screen reader users hear the same words twice.";
 const NO_ZOOM = "People who need larger text cannot enlarge the page.";
-const MOVING = "Text that moves or blinks is hard to read, and for some people impossible.";
 
 const NAME_IT = "Give it a name that a screen reader can say.";
 const LABEL_IT = "Connect each field to its label.";
@@ -100,8 +99,8 @@ const RULES: Record<Topic, Record<string, Words>> = {
     "meta-viewport": page("blocks zooming in on phones", "block zooming in on phones", NO_ZOOM, "Let people zoom in."),
     "meta-viewport-large": page("limits zooming in on phones", "limit zooming in on phones", NO_ZOOM, "Let people zoom in as far as they need."),
     "meta-refresh": page("reloads or moves on by itself", "reload or move on by themselves", "People who need more time lose their place.", "Let people decide when to reload or move on."),
-    blink: ["Some text blinks", "# pieces of text blink", MOVING, "Keep the text still."],
-    marquee: ["Some text moves by itself", "# pieces of text move by themselves", MOVING, "Keep the text still."],
+    blink: ["An old tag for blinking text is used", "# old tags for blinking text are used", "Browsers ignore this tag today. Where it still works, the text blinks, and some people cannot read it then.", "Take the tag out and keep the text."],
+    marquee: ["Some text moves by itself", "# pieces of text move by themselves", "Text that moves is hard to read, and for some people impossible.", "Keep the text still."],
   },
   structure: {
     // The page as a whole

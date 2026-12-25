@@ -2,7 +2,7 @@ import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { access } from "node:fs/promises";
 import { join } from "node:path";
-import { findingFor, fixFor, openTestSite, pageOf, type TestSite } from "../test-support.js";
+import { findingFor, fixFor, leftOver, openTestSite, pageOf, type TestSite } from "../test-support.js";
 import { contrastRatio } from "./color.js";
 
 /** Fixes for what the automated rules report, tried on real pages. */
@@ -54,6 +54,10 @@ const PAGES = {
   "/inline-colors": pageOf(`<p style="margin: 0; color: #999">Grey words</p><p><font color="#aaaaaa">Old <b>words</b></font></p>`),
   "/changes-by-itself": pageOf(`<button type="button" class="fa fa-search" id="b" style="width:40px;height:40px"></button><div id="late"></div>
     <script>new MutationObserver(() => { if (!late.childElementCount) late.innerHTML = '<img src="/x.png" width="50" height="50">'; }).observe(b, { attributes: true });</script>`),
+  "/more-later": pageOf(`<a href="#a">First</a> <button type="button" class="fa fa-search"></button> <span id="room"></span>
+    <script>addEventListener("keydown", () => { room.innerHTML = '<button type="button" class="fa fa-print"></button> <button type="button" class="fa fa-trash"></button>'; }, { once: true });</script>`, "<style>button { width: 40px; height: 40px }</style>"),
+  "/fewer-later": pageOf(`<a href="#a">First</a> <button type="button" class="fa fa-search"></button> <span id="room"><button type="button" class="fa fa-print"></button> <button type="button" class="fa fa-trash"></button></span>
+    <script>addEventListener("keydown", () => room.remove(), { once: true });</script>`, "<style>button { width: 40px; height: 40px }</style>"),
   "/outside-main": `<!doctype html><html lang="en"><head><title>Shop</title></head><body><header><a href="/">Home</a></header><div id="content"><h1>Shop</h1><p>Lots of things to buy, every day of the week.</p></div></body></html>`,
 };
 
@@ -83,7 +87,7 @@ describe("fixes for the automated rules", { concurrency: 3 }, () => {
     const fix = fixFor(run, "color-contrast");
     assert.equal(fix.status, "proven");
     assert.deepEqual([fix.fixed, fix.total], [1, 1]);
-    assert.deepEqual(run.pageFixes.map(({ before: was, after: is }) => [was, is]), [[1, 0]]);
+    assert.deepEqual(leftOver(run), []);
   });
 
   it("keeps the other fixes when a color used in many places has to be changed in one", async () => {
@@ -92,7 +96,7 @@ describe("fixes for the automated rules", { concurrency: 3 }, () => {
     assert.deepEqual([color.status, color.fixed, color.total], ["proven", 1, 1]);
     assert.doesNotMatch(color.code, /^\.tag \{/, "the text on the dark background keeps its color");
     assert.equal(fixFor(run, "button-name").status, "proven");
-    assert.deepEqual(run.pageFixes.map(({ after: is }) => is), [0]);
+    assert.deepEqual(leftOver(run), []);
   });
 
   it("finds the rule that sets a color further up the page", async () => {
@@ -126,7 +130,7 @@ describe("fixes for the automated rules", { concurrency: 3 }, () => {
     assert.equal(words?.text, "Running shoes");
     assert.equal(words?.guessed, false);
     assert.equal(fixFor(run, "link-name").status, "proven");
-    assert.deepEqual(run.pageFixes.map(({ after: is }) => is), [0]);
+    assert.deepEqual(leftOver(run), []);
   });
 
   it("connects a field to the words people already see next to it", async () => {
@@ -187,7 +191,8 @@ describe("fixes for the automated rules", { concurrency: 3 }, () => {
 
   it("removes roles and attributes that do not exist or do not belong", async () => {
     const run = await site.scan("/bad-aria");
-    assert.deepEqual(run.pageFixes.map(({ after: is }) => is), [0], JSON.stringify(run.findings.map((finding) => [finding.problem, finding.fix?.status])));
+    assert.ok(run.findings.length > 0);
+    assert.deepEqual(leftOver(run), []);
   });
 
   it("moves a whole group of headings up together", async () => {
@@ -279,6 +284,14 @@ describe("fixes for the automated rules", { concurrency: 3 }, () => {
     assert.equal(fixFor(run, "button-name").status, "proven");
   });
 
+  it("counts what the check found when there are more or fewer of them later, and says so", async () => {
+    const [more, fewer] = (await Promise.all([site.scan("/more-later"), site.scan("/fewer-later")])).map((run) => findingFor(run, "button-name"));
+    assert.deepEqual([more?.affected, more?.fix?.status, more?.fix?.fixed, more?.fix?.total], [1, "proven", 1, 1]);
+    assert.equal(more?.fix?.proof[0], "Made this change on the page in a real browser and ran the same check again: all 3 elements pass now. When the problem was found, there was 1.");
+    assert.deepEqual([fewer?.affected, fewer?.fix?.status, fewer?.fix?.fixed, fewer?.fix?.total], [3, "partial", 1, 3], "nothing is known about the two that were gone");
+    assert.equal(fewer?.fix?.proof[0], "Made this change on the page in a real browser and ran the same check again: it passes now. When the problem was found, there were 3.");
+  });
+
   it("says when another fix on the page solves a problem too", async () => {
     const fix = fixFor(await site.scan("/outside-main"), "region");
     assert.equal(fix.status, "proven");
@@ -288,6 +301,5 @@ describe("fixes for the automated rules", { concurrency: 3 }, () => {
   it("changes nothing on a page without problems", async () => {
     const run = await site.scan("/already-good");
     assert.deepEqual(run.findings, []);
-    assert.deepEqual(run.pageFixes.map(({ before: was, after: is }) => [was, is]), [[0, 0]]);
   });
 });

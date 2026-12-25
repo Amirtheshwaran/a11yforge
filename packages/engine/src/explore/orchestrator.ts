@@ -23,9 +23,9 @@ import {
   snapshotAbsoluteLinks,
   waitForStablePage,
 } from "./surface.js";
-import { affectedBy, projectFindings, type FixesByResult } from "./findings.js";
+import { affectedByRule, projectFindings, type FixesByResult } from "./findings.js";
 import { fixBehavior, fixRulesInDialog } from "./fixes/behavior-fixes.js";
-import { fixRules, type RuleFixes } from "./fixes/rule-fixes.js";
+import { fixRules } from "./fixes/rule-fixes.js";
 import { axeProbe } from "./probes/axe-probe.js";
 import { keyboardProbe } from "./probes/keyboard-probe.js";
 import { dialogProbe } from "./probes/dialog-probe.js";
@@ -130,7 +130,6 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
   const screenshotNames: string[] = [];
   const doneStages: ExplorationStage[] = [];
   const fixes: FixesByResult = new Map();
-  const pageFixes: ExplorationRun["pageFixes"] = [];
 
   /** Saves everything collected so far as the result of this run. */
   const finish = async (state: ExplorationRun["state"], target: WebTarget, error: string | null = null): Promise<ExplorationRun> => {
@@ -149,7 +148,6 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
       finishedAt: new Date().toISOString(),
       error,
       pageCaptures,
-      pageFixes,
     });
     await writeFile(join(runDir, "exploration.json"), `${JSON.stringify(run, null, 2)}\n`, "utf8");
     return run;
@@ -496,37 +494,28 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
       // Try a fix for everything that failed, and keep the ones that work.
       const isInDialog = ({ evidence }: ProbeResult): boolean => evidence[0]?.data["dialog"] !== undefined;
       const [byRules, behaviors] = [failed.filter(({ probeId }) => probeId === axeProbe.id), failed.filter(({ probeId }) => probeId !== axeProbe.id)];
-      const total = { before: behaviors.reduce((sum, result) => sum + affectedBy(result), 0), after: 0 };
-      total.after = total.before;
       const unfinished: string[] = [];
       if (failed.length > 0 && !pageIsOver()) {
         const { say, shoot } = follow("fixing", "Trying fixes in the browser and checking again.");
-        const fixAutomated = async (rules: ProbeResult, tryFixes: () => Promise<RuleFixes | null>): Promise<void> => {
+        const fixAutomated = async (rules: ProbeResult, tryFixes: () => Promise<Map<string, Fix> | null>): Promise<void> => {
           try {
             const result = await tryFixes();
             if (result === null) throw new Error("the dialog did not open again");
-            fixes.set(rules, result.fixes);
-            total.before += result.before;
-            total.after += result.after;
+            fixes.set(rules, result);
           } catch (error) {
             if (error instanceof ExplorationCancelledError) throw error;
             unfinished.push(error instanceof Error ? error.message : "unknown");
-            total.before += rules.evidence.length;
-            total.after += rules.evidence.length;
           }
         };
         const fixOnPage = async (): Promise<void> => {
-          for (const rules of byRules.filter((result) => !isInDialog(result))) await fixAutomated(rules, () => fixRules({ page: view, say, saveImages, checkCancelled, outOfTime: pageIsOver }));
+          for (const rules of byRules.filter((result) => !isInDialog(result))) await fixAutomated(rules, () => fixRules({ page: view, found: affectedByRule(rules), say, saveImages, checkCancelled, outOfTime: pageIsOver }));
         };
         const fixInPractice = async (): Promise<void> => {
           const practiceCtx = { ...probeCtx, outOfTime: pageIsOver, say, saveImages, captureScreenshot: () => shoot(practiceTab ?? view) };
           try {
             for (const rules of byRules.filter(isInDialog)) await fixAutomated(rules, () => fixRulesInDialog(practiceCtx, rules));
             const result = await fixBehavior(practiceCtx, behaviors);
-            for (const [source, fix] of result.fixes) {
-              fixes.set(source, new Map([[source.evidence[0]?.kind ?? "", fix]]));
-              total.after -= fix.fixed;
-            }
+            for (const [source, fix] of result.fixes) fixes.set(source, new Map([[source.evidence[0]?.kind ?? "", fix]]));
             unfinished.push(...result.unfinished);
           } finally {
             await closePracticeTab();
@@ -545,7 +534,6 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
       if (cutShort.length > 0) {
         limitations.push({ code: "time-budget-exceeded", message: `There was not enough time to finish this page, so this may be incomplete: ${listOf(cutShort, cutShort.length)}.`, pageUrl: finalUrl });
       }
-      pageFixes.push({ pageUrl: finalUrl, ...total });
       if (view !== page) await view.close().catch(() => undefined);
 
       for (const stage of ["exploring", "scanning", "interacting", "fixing"] as const) if (!doneStages.includes(stage)) doneStages.push(stage);

@@ -95,6 +95,10 @@ export function problemsOf(run: ExplorationRun): string[] {
     .map((finding) => finding.problem);
 }
 
+/** The problems that the fixes for the page do not solve completely. */
+export const leftOver = (run: ExplorationRun): string[] =>
+  run.findings.filter(({ affected, fix }) => (fix?.fixed ?? 0) < affected).map(({ problem }) => problem);
+
 export function findingFor(run: ExplorationRun, problem: string): ExplorationFinding | undefined {
   return run.findings.find((finding) => finding.problem === problem);
 }

@@ -1,6 +1,6 @@
 import type { Page } from "playwright";
 import type { Fix, FixEdit, ProbeResult } from "@a11yforge/shared";
-import { affectedBy } from "../findings.js";
+import { affectedBy, affectedByRule } from "../findings.js";
 import { openAgain, pressOpener, startAtTop, type DialogOpener } from "../dialogs.js";
 import { checkDialog } from "../probes/dialog-probe.js";
 import { listExpandables, pressExpandable, readExpandState, type ExpandState } from "../probes/disclosure-probe.js";
@@ -11,7 +11,7 @@ import { loadAxe } from "../probes/axe-probe.js";
 import { listOf, plural, type ProbeContext } from "../probes/types.js";
 import { announcementsOf, withAnnouncement } from "./announced.js";
 import { installFixTools, type Proposal } from "./in-page.js";
-import { announce, closeUp, fixRules, photographAround, type RuleFixes } from "./rule-fixes.js";
+import { announce, closeUp, fixRules, photographAround } from "./rule-fixes.js";
 import { dialogScript, expandedScript, pressScript, skipHiddenScript, tabsScript, untrapScript } from "./scripts.js";
 import { StyleReader, type StyleSource } from "./style-source.js";
 
@@ -137,13 +137,13 @@ async function nameDialog({ ctx, result }: Attempt): Promise<Fix | null> {
 }
 
 /** Opens the dialog again and fixes what the automated rules found in it. Null when it does not open again. */
-export async function fixRulesInDialog(ctx: BehaviorFixContext, result: ProbeResult): Promise<RuleFixes | null> {
+export async function fixRulesInDialog(ctx: BehaviorFixContext, result: ProbeResult): Promise<Map<string, Fix> | null> {
   const { dialog, opener } = result.evidence[0]?.data as { dialog: { selector: string }; opener: DialogOpener | null };
   const page = await ctx.freshPage(opener === null);
   const opened = await openAgain(page, dialog, opener);
   if (opened === null) return null;
   await loadAxe(page);
-  return fixRules({ ...ctx, page, within: opened.id });
+  return fixRules({ ...ctx, page, found: affectedByRule(result), within: opened.id });
 }
 
 // --------------------------------------------------------------------- tabs

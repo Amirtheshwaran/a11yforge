@@ -315,12 +315,6 @@ export const ExplorationRunSchema = z.object({
     screenshot: z.string().min(1),
     title: z.string(),
   })).optional(),
-  /** Elements that fail the automated rules on each page, before and after all of its fixes together. */
-  pageFixes: z.array(z.object({
-    pageUrl: z.string(),
-    before: z.number().int().min(0),
-    after: z.number().int().min(0),
-  })).default([]),
 });
 
 export type ExplorationRun = z.infer<typeof ExplorationRunSchema>;

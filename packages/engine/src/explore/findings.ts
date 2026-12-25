@@ -132,6 +132,13 @@ export function affectedBy(result: ProbeResult): number {
   return IS_PATH.has(result.evidence[0]?.kind ?? "") ? 1 : result.evidence.length;
 }
 
+/** The same for a result of the automated rules, for each rule. */
+export function affectedByRule(result: ProbeResult): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const { kind, data } of result.evidence) if (kind === "axe-violation") counts.set(String(data["ruleId"]), (counts.get(String(data["ruleId"])) ?? 0) + 1);
+  return counts;
+}
+
 const CATEGORY: Partial<Record<ProbeResult["status"], FindingCategory>> = {
   failed: "confirmed-failure",
   observed: "observation",
@@ -149,8 +156,7 @@ export function projectFindings(results: ProbeResult[], fixes: FixesByResult = n
     const category = CATEGORY[result.status];
     if (category === undefined) continue;
     if (result.status === "failed" && result.probeId === "page-axe-scan") {
-      const rules = new Set(result.evidence.filter((entry) => entry.kind === "axe-violation").map((entry) => entry.data["ruleId"] as string));
-      for (const rule of rules) findings.push({ ...projectAxeRule(result, rule, findings.length), fix: fixes.get(result)?.get(rule) ?? null });
+      for (const rule of affectedByRule(result).keys()) findings.push({ ...projectAxeRule(result, rule, findings.length), fix: fixes.get(result)?.get(rule) ?? null });
     } else {
       const finding = projectSingle(result, category, findings.length);
       findings.push({ ...finding, fix: fixes.get(result)?.get(finding.problem) ?? null });

@@ -20,19 +20,13 @@ export interface FixContext {
   page: Page;
   /** Fixes only what is in this open dialog. The rest of the page must still not get worse. */
   within?: number;
+  /** How many elements the check found, by rule. The page may have changed since then. */
+  found: ReadonlyMap<string, number>;
   say: ProbeContext["say"];
   /** Saves a before and after picture, and returns their names. */
   saveImages: (before: Buffer, after: Buffer) => Promise<Fix["images"]>;
   checkCancelled: () => void;
   outOfTime: () => boolean;
-}
-
-export interface RuleFixes {
-  /** By rule id. */
-  fixes: Map<string, Fix>;
-  /** How many elements failed any rule, without and with the fixes. */
-  before: number;
-  after: number;
 }
 
 const keyOf = (node: { rule: string; id: number }): string => `${node.rule}:${node.id}`;
@@ -190,7 +184,8 @@ export function announce(ctx: Pick<ProbeContext, "say">, fix: Fix): void {
 const MAX_EDITS = 25;
 const MAX_ROUNDS = 4;
 
-export async function fixRules(ctx: FixContext): Promise<RuleFixes> {
+/** Tries a fix for everything that fails the automated rules, and returns the ones that work, by rule id. */
+export async function fixRules(ctx: FixContext): Promise<Map<string, Fix>> {
   const { page } = ctx;
   await page.evaluate(installFixTools);
   const everything = await failingNow(page);
@@ -203,8 +198,8 @@ export async function fixRules(ctx: FixContext): Promise<RuleFixes> {
     });
   }, { within: ctx.within ?? null, ids: everything.map(({ id }) => id) }));
   const baseline = everything.filter(({ id }) => inside.has(id));
-  const nothing = { fixes: new Map<string, Fix>(), before: baseline.length, after: baseline.length };
-  if (baseline.length === 0) return nothing;
+  const fixes = new Map<string, Fix>();
+  if (baseline.length === 0) return fixes;
   const known = new Set(everything.map(keyOf));
   const nodesOf = (rule: string): FailingNode[] => baseline.filter((node) => node.rule === rule);
 
@@ -235,7 +230,7 @@ export async function fixRules(ctx: FixContext): Promise<RuleFixes> {
     await reader?.close();
   }
   let proposals = [...silent, ...visible];
-  if (proposals.length === 0 && styles.length === 0) return nothing;
+  if (proposals.length === 0 && styles.length === 0) return fixes;
 
   // Names and labels must not change how the page looks. A page that moves by
   // itself cannot be compared, so nothing is claimed about it.
@@ -347,21 +342,23 @@ export async function fixRules(ctx: FixContext): Promise<RuleFixes> {
     await drawStyles();
     now = await failingNow(page);
   }
-  if (!settled) return nothing;
+  if (!settled) return fixes;
 
   const heardAfter = await announcementsOf(page, named);
   const left = new Set(now.map(keyOf));
   // An element that left the page by itself was not fixed.
   const present = new Set(await page.evaluate((ids) => ids.filter((id) => window.__a11yforge.byId(id) !== null), baseline.map((node) => node.id)));
-  const fixes = new Map<string, Fix>();
   for (const rule of new Set(baseline.map((node) => node.rule))) {
     const own = proposals.filter((proposal) => proposal.rule === rule);
     const ownStyles = styles.filter((style) => style.rule === rule);
     const all = nodesOf(rule);
-    const total = all.length;
-    const fixed = all.filter((node) => present.has(node.id) && !left.has(keyOf(node))).length;
-    if (fixed === 0) continue;
-    const again = `ran the same check again: ${fixed === total ? (total === 1 ? "it passes now" : `all ${total} elements pass now`) : `${fixed} of ${total} elements pass now`}.`;
+    const passing = all.filter((node) => present.has(node.id) && !left.has(keyOf(node))).length;
+    if (passing === 0) continue;
+    // Only what the check found counts. Nothing is known about elements that are gone by now.
+    const total = ctx.found.get(rule) ?? all.length;
+    const fixed = Math.max(1, Math.min(total, all.length) - (all.length - passing));
+    const again = `ran the same check again: ${passing < all.length ? `${passing} of ${all.length} elements pass now` : passing === 1 ? "it passes now" : `all ${passing} elements pass now`}.`
+      + (all.length === total ? "" : ` When the problem was found, there ${total === 1 ? "was" : "were"} ${total}.`);
     if (own.length === 0 && ownStyles.length === 0) {
       fixes.set(rule, {
         status: fixed === total ? "proven" : "partial", summary: fixed === total ? "Nothing more to do here: the other fixes for this page solve this too." : "The other fixes for this page solve part of this. The rest needs a person.",
@@ -406,7 +403,7 @@ export async function fixRules(ctx: FixContext): Promise<RuleFixes> {
     if (after !== null && !after.equals(before)) fix.images = await ctx.saveImages(before, after);
   }
   for (const fix of fixes.values()) announce(ctx, fix);
-  return { fixes, before: baseline.length, after: baseline.filter((node) => left.has(keyOf(node))).length };
+  return fixes;
 }
 
 function colorSummary(styles: StyleChange[], attributes: Proposal[], nodes: FailingNode[]): string {
