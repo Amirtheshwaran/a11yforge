@@ -58,7 +58,7 @@ pnpm explore -- --url https://www.example.org
 pnpm explore -- --url http://localhost:5173 --allow-private --source /path/to/the/code --strict
 ```
 
-`--source` is a folder or the address of a public repository. Code in a folder never leaves your computer. `--strict` ends with an error when something fails WCAG, so that a build stops there.
+`--source` is a folder or the address of a public repository. Code in a folder never leaves your computer. `--strict` ends with an error when something fails WCAG, so that a build stops there. When a site could not be checked at all, the command always ends with an error.
 
 ## AI repair
 

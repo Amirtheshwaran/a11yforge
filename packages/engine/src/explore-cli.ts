@@ -12,7 +12,7 @@ import { randomUUID } from "node:crypto";
 import { stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { headlineOf, limitsOf, problemsOf, statusTextOf, type ExplorationRun, type Problem, type SourceReport } from "@a11yforge/shared";
+import { hasCompletedChecks, headlineOf, limitsOf, problemsOf, statusTextOf, type ExplorationRun, type Problem, type SourceReport } from "@a11yforge/shared";
 import { MissingBrowserError } from "./browser.js";
 import { runExploration } from "./explore/orchestrator.js";
 import { isPrivateTargetsAllowed } from "./explore/target.js";
@@ -63,14 +63,15 @@ async function readerFor(source: string): Promise<(run: ExplorationRun) => Promi
 
 function showProblems(run: ExplorationRun, problems: Problem[]): void {
   const { title, text } = headlineOf(run, problems);
-  console.log(`\n${run.pagesVisited.length} ${run.pagesVisited.length === 1 ? "page" : "pages"} checked. ${title}${text === "" ? "" : `\n${text}`}\n`);
+  console.log(`\n${run.pagesVisited.length} ${run.pagesVisited.length === 1 ? "page" : "pages"} checked. ${title}${text === "" ? "" : `\n${text}`}`);
+  if (problems.length > 0) console.log("");
   for (const problem of problems) {
     console.log(`  ${problem.number}. ${problem.title.replace(/\.$/, "")}${problem.goodPractice ? " (good practice, not required by WCAG)" : ""}`);
     console.log(`     ${statusTextOf(problem)}`);
     for (const { url } of problem.pages) console.log(`     ${url}`);
   }
   const limits = limitsOf(run);
-  if (limits.length > 0) console.log(`${problems.length === 0 ? "" : "\n"}What this cannot tell you:`);
+  if (limits.length > 0) console.log("\nWhat this cannot tell you:");
   for (const limit of limits) {
     console.log(`  - ${limit.text}`);
     for (const url of limit.pages) console.log(`    ${url}`);
@@ -117,6 +118,12 @@ async function main(): Promise<void> {
     return;
   }
   const problems = problemsOf(run);
+  if (!hasCompletedChecks(run)) {
+    const { title, text } = headlineOf(run, problems);
+    console.error(`\n${title}\n${text}`);
+    process.exitCode = 1;
+    return;
+  }
   showProblems(run, problems);
   if (readSource !== null) {
     const report = await readSource(run);

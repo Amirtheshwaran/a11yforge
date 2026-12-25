@@ -48,7 +48,7 @@ function AddressForm({ run, read, problem, onRead }: { run: ExplorationRun; read
       <summary>The code is private, or only on my computer</summary>
       <p>Run A11yForge on that computer. It reads the folder there, and the code does not leave it. Put the folder in place of path/to/the/code:</p>
       <div className="code-block"><pre tabIndex={0} role="group" aria-label="The command"><code>{command}</code></pre><CopyButton text={command} label="Copy command" /></div>
-      <p><a href={RUN_LOCALLY_URL}>How to start it</a></p>
+      <p><a href={RUN_LOCALLY_URL}>How to install it</a></p>
     </details>
   </>;
 }

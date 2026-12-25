@@ -569,7 +569,7 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
 
     emit("reviewing", "running", "Saving the result.");
     doneStages.push("reviewing", "done");
-    emit("done", "passed", `Finished. ${plural(pagesVisited.length, "page was", "pages were")} checked.`);
+    emit("done", "passed", pagesVisited.length === 0 ? "Finished. No page could be checked." : `Finished. ${plural(pagesVisited.length, "page was", "pages were")} checked.`);
     return await finish("COMPLETED", target);
   } catch (error) {
     if (error instanceof ExplorationCancelledError) {

@@ -1,4 +1,5 @@
 import { after, before, describe, it } from "node:test";
+import { createServer } from "node:http";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -69,6 +70,18 @@ describe("the command line", () => {
     const { code, output } = await run("--url", site.origin.replace("http://", ""), "--allow-private", "--strict");
     assert.match(output, /1 problem, and a fix that works/);
     assert.equal(code, 1);
+  });
+
+  it("ends with an error when nothing could be checked, and says why once", async () => {
+    const unused = createServer();
+    await new Promise<void>((resolve) => unused.listen(0, "127.0.0.1", resolve));
+    const { port } = unused.address() as { port: number };
+    await new Promise((resolve) => unused.close(resolve));
+    const { code, output } = await run("--url", `http://127.0.0.1:${port}/`, "--allow-private");
+    assert.equal(code, 1, "a build must not go on as if all was well");
+    assert.equal(output.split("Nothing answers at").length - 1, 1, output);
+    assert.match(output, /This site could not be checked\./);
+    assert.doesNotMatch(output, /0 pages|What this cannot tell you/);
   });
 
   it("says which page something could not be checked on, and nothing twice", async () => {
