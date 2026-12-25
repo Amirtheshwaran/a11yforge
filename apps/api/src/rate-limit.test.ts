@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { RepairRecord } from "@a11yforge/shared";
 import { buildServer } from "./index.js";
-import { clearLiveRunRegistryForTests, type PipelineRunner } from "./live-runs.js";
+import type { RepairStarter } from "./repairs.js";
 import {
   DailyCap,
   FixedWindowLimiter,
@@ -16,7 +17,7 @@ import {
 /**
  * Abuse-protection tests: limiter windows, the daily paid-run cap, the
  * optional run passcode, proxy-aware client keys, and health reporting.
- * The pipeline is always a mock — no browser and no live inference.
+ * No repair is really made here: no browser starts, and no model is asked.
  */
 
 function clock(start: number): { now: () => number; advance: (ms: number) => void } {
@@ -24,14 +25,12 @@ function clock(start: number): { now: () => number; advance: (ms: number) => voi
   return { now: () => t, advance: (ms) => { t += ms; } };
 }
 
-const quickRunner: PipelineRunner = async (runId, runsDir) => ({
-  runId,
-  runDir: join(runsDir, runId),
-  finalState: "ACCEPTED",
-  revised: false,
-  usage: { calls: 0, inputTokens: 0, outputTokens: 0, reasoningTokens: 0, operations: [] },
-  modelCalls: 0,
-});
+/** A repair that is over at once. */
+const quickRepair: RepairStarter = async ({ id, onChange }) => {
+  const record: RepairRecord = { id, startedAt: "2026-12-01T00:00:00.000Z", finishedAt: "2026-12-01T00:00:01.000Z", state: "REJECTED", now: null, error: null, before: null, diagnosis: null, code: [], tries: [], review: null, calls: [], notes: [] };
+  onChange?.(record);
+  return record;
+};
 
 describe("FixedWindowLimiter", () => {
   it("allows up to the limit, refuses with a retry hint, then resets", () => {
@@ -53,15 +52,11 @@ describe("FixedWindowLimiter", () => {
 });
 
 describe("DailyCap", () => {
-  it("caps per UTC day, releases unused units, and resets at midnight", () => {
+  it("caps per UTC day and resets at midnight", () => {
     const c = clock(Date.parse("2026-11-02T23:59:00Z"));
     const cap = new DailyCap(2, c.now);
-    assert.equal(cap.take(), true);
-    assert.equal(cap.take(), true);
-    assert.equal(cap.take(), false);
+    assert.deepEqual([cap.take(), cap.take(), cap.take()], [true, true, false]);
     assert.equal(cap.secondsUntilReset(), 60);
-    cap.release();
-    assert.equal(cap.remaining, 1);
     c.advance(60_000);
     assert.equal(cap.remaining, 2);
   });
@@ -104,22 +99,15 @@ describe("POST /runs guards", () => {
   });
 
   beforeEach(() => {
-    clearLiveRunRegistryForTests();
     delete process.env["A11YFORGE_RUN_PASSCODE"];
   });
 
-  async function settle(): Promise<void> {
-    await new Promise((r) => setTimeout(r, 20));
-    clearLiveRunRegistryForTests();
-  }
-
   it("requires the passcode when one is configured", async () => {
     process.env["A11YFORGE_RUN_PASSCODE"] = "demo-passcode";
-    const app = buildServer({ runner: quickRunner, logger: false });
+    const app = buildServer({ repair: quickRepair, logger: false });
     try {
       const missing = await app.inject({ method: "POST", url: "/runs" });
-      assert.equal(missing.statusCode, 401);
-      assert.equal((missing.json() as { passcodeRequired: boolean }).passcodeRequired, true);
+      assert.deepEqual([missing.statusCode, missing.json()], [401, { error: "This server asks for a passcode before it starts a repair." }]);
       const wrong = await app.inject({
         method: "POST",
         url: "/runs",
@@ -139,12 +127,31 @@ describe("POST /runs guards", () => {
     }
   });
 
+  it("says that a passcode is wrong, and stops someone who keeps guessing", async () => {
+    process.env["A11YFORGE_RUN_PASSCODE"] = "demo-passcode";
+    const app = buildServer({ repair: quickRepair, logger: false });
+    const ask = async (passcode: string): Promise<{ status: number; body: unknown; wait: number }> => {
+      const answer = await app.inject({ method: "POST", url: "/runs", headers: { "x-a11yforge-passcode": passcode } });
+      return { status: answer.statusCode, body: answer.json(), wait: Number(answer.headers["retry-after"]) };
+    };
+    try {
+      const { status, body } = await ask("nope");
+      assert.deepEqual([status, body], [401, { error: "That passcode is not right." }]);
+      for (let index = 0; index < 40; index++) await ask(`guess ${index}`);
+      const late = await ask("demo-passcode");
+      assert.deepEqual([late.status, late.body], [429, { error: "Too many passcodes were tried from here. Please try again later." }]);
+      assert.ok(late.wait > 0);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("limits runs per client and does not count refused attempts", async () => {
     const limits = createApiLimits({
       A11YFORGE_RUNS_PER_HOUR_PER_CLIENT: "1",
       A11YFORGE_MAX_RUNS_PER_DAY: "10",
     });
-    const app = buildServer({ runner: quickRunner, limits, logger: false });
+    const app = buildServer({ repair: quickRepair, limits, logger: false });
     try {
       process.env["A11YFORGE_RUN_PASSCODE"] = "demo-passcode";
       const denied = await app.inject({ method: "POST", url: "/runs" });
@@ -153,7 +160,6 @@ describe("POST /runs guards", () => {
 
       const first = await app.inject({ method: "POST", url: "/runs" });
       assert.equal(first.statusCode, 202, "a refused passcode must not use the allowance");
-      await settle();
       const second = await app.inject({ method: "POST", url: "/runs" });
       assert.equal(second.statusCode, 429);
       assert.ok(Number(second.headers["retry-after"]) > 0);
@@ -164,7 +170,7 @@ describe("POST /runs guards", () => {
 
   it("keys clients by the forwarded address from the trusted proxy", async () => {
     const limits = createApiLimits({ A11YFORGE_RUNS_PER_HOUR_PER_CLIENT: "1" });
-    const app = buildServer({ runner: quickRunner, limits, logger: false });
+    const app = buildServer({ repair: quickRepair, limits, logger: false });
     try {
       const a = await app.inject({
         method: "POST",
@@ -172,14 +178,12 @@ describe("POST /runs guards", () => {
         headers: { "x-forwarded-for": "203.0.113.7" },
       });
       assert.equal(a.statusCode, 202);
-      await settle();
       const b = await app.inject({
         method: "POST",
         url: "/runs",
         headers: { "x-forwarded-for": "203.0.113.8" },
       });
       assert.equal(b.statusCode, 202, "a different client has its own allowance");
-      await settle();
       const spoofed = await app.inject({
         method: "POST",
         url: "/runs",
@@ -196,15 +200,14 @@ describe("POST /runs guards", () => {
       A11YFORGE_RUNS_PER_HOUR_PER_CLIENT: "10",
       A11YFORGE_MAX_RUNS_PER_DAY: "1",
     });
-    const app = buildServer({ runner: quickRunner, limits, logger: false });
+    const app = buildServer({ repair: quickRepair, limits, logger: false });
     try {
       const before = await app.inject({ method: "GET", url: "/health" });
       assert.equal((before.json() as { runsRemainingToday: number }).runsRemainingToday, 1);
       assert.equal((await app.inject({ method: "POST", url: "/runs" })).statusCode, 202);
-      await settle();
       const capped = await app.inject({ method: "POST", url: "/runs" });
       assert.equal(capped.statusCode, 429);
-      assert.match((capped.json() as { error: string }).error, /budget/);
+      assert.match((capped.json() as { error: string }).error, /allowed to today/);
       const afterHealth = await app.inject({ method: "GET", url: "/health" });
       assert.equal((afterHealth.json() as { runsRemainingToday: number }).runsRemainingToday, 0);
     } finally {

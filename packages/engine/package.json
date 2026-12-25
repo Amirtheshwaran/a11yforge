@@ -5,24 +5,15 @@
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "pretest": "pnpm build",
     "test": "node --test --test-concurrency=1 \"dist/**/*.test.js\"",
-    "scan": "node dist/cli.js",
-    "scan:fixture": "node dist/scan-fixture.js",
-    "scenario:fixture": "node dist/scenario-fixture.js",
-    "diagnose:fixture": "node dist/diagnose-fixture.js",
-    "trace:fixture": "node dist/trace-fixture.js",
-    "propose:fixture": "node dist/propose-fixture.js",
-    "repair:fixture": "node dist/repair-fixture.js",
-    "recover:fixture": "node dist/recover-fixture.js",
-    "demo:export": "node dist/demo-export.js",
-    "demo:validate": "node dist/demo-validate.js",
-    "eval:fixtures": "node dist/eval-fixtures.js",
     "explore": "node dist/explore-cli.js"
   },
   "dependencies": {

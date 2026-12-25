@@ -74,7 +74,6 @@
   color: #1a1a1a;
 }
 
-/* DEFECT D: intentionally low contrast (~2.85:1 on white). Do not darken. */
 .fine-print {
   color: #999999;
   font-size: 14px;
@@ -109,8 +108,6 @@
   border-top: 1px solid #e0e0e0;
 }
 
-/* DEFECT E overlay: purely visual. It does NOT trap focus and does NOT
- * disable background content — that absence is the intentional defect. */
 .modal-overlay {
   position: fixed;
   inset: 0;

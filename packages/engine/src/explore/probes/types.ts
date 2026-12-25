@@ -25,6 +25,8 @@ export interface ProbeContext {
   say: (message: string, screenshot?: string | null) => void;
   /** Saves a screenshot of `page` and returns its file name, or null once the budget is used up. */
   captureScreenshot: () => Promise<string | null>;
+  /** Writes down what could not be checked, for "What this cannot tell you". */
+  limit: (code: string, message: string) => void;
   /** Replaces the practice tab with a fresh one, after a check changed too much. */
   freshPage: () => Promise<Page>;
   /** Throws when the run was cancelled, so probes stop promptly. */

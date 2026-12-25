@@ -3,16 +3,9 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { fetchExamples, type ExampleScanList } from "../lib/api";
+import { daysOf } from "../lib/dates";
 
-function hostOf(url: string): string {
-  try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; }
-}
-
-function dateOf(iso: string | null): string {
-  if (iso === null) return "";
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
-}
+const hostOf = (url: string): string => new URL(url).hostname.replace(/^www\./, "");
 
 /** Saved home-page scans of well-known sites. Renders nothing when the host has none. */
 export function ExampleScans(): React.JSX.Element | null {
@@ -25,11 +18,10 @@ export function ExampleScans(): React.JSX.Element | null {
     return needle === "" ? examples : examples.filter((example) => `${example.name} ${hostOf(example.url)}`.toLowerCase().includes(needle));
   }, [list, query]);
   if (list === null || list.examples.length === 0) return null;
-  const scannedOn = dateOf(list.examples[0]?.scannedAt ?? list.generatedAt);
   return <section className="example-scans" aria-labelledby="example-scans-title">
     <h2 id="example-scans-title">See what it found on well-known sites.</h2>
     <p className="example-scans-note">
-      Checks of {list.examples.length} home pages{scannedOn !== "" ? `, run on ${scannedOn}` : ""}. Each covers one page as the test browser saw it, signed out and sometimes in a regional version, and is not a full audit. Sites change, and sites that blocked the test browser are left out.
+      Checks of {list.examples.length === 1 ? "1 home page" : `${list.examples.length} home pages`}, run {daysOf(list.examples.map(({ scannedAt }) => scannedAt))}. Each covers one page as the test browser saw it, signed out and sometimes in a regional version, and is not a full audit. Sites change, and sites that blocked the test browser are left out.
     </p>
     <div className="example-scans-filter">
       <label htmlFor="example-filter">Find a site</label>
@@ -43,7 +35,7 @@ export function ExampleScans(): React.JSX.Element | null {
           <span className="example-host">{hostOf(example.url)}</span>
           <span className="example-count">
             {example.problems === 0 ? "No problems found by these checks" : `${example.problems} ${example.problems === 1 ? "problem" : "problems"}`}
-            {example.attentionFirst > 0 ? ` · ${example.attentionFirst} need attention first` : ""}
+            {example.fixed > 0 ? `, ${example.fixed} with a fix that works` : ""}
           </span>
         </Link>
       </li>)}

@@ -20,6 +20,8 @@ export class RepositoryError extends Error {}
 export interface RepositoryAddress {
   name: string;
   cloneUrl: string;
+  /** For the address of a branch: its name, and the folder after it if there is one. Otherwise empty. */
+  branchPath: string;
   /** A page that shows this line. Null when the site is not known to have one. */
   lineUrl: (revision: string, file: string, line: number) => string | null;
 }
@@ -30,6 +32,14 @@ const LINE_PAGES: Record<string, (revision: string, path: string, line: number) 
   "gitlab.com": (revision, path, line) => `-/blob/${revision}/${path}#L${line}`,
   "bitbucket.org": (revision, path, line) => `src/${revision}/${path}#lines-${line}`,
   "codeberg.org": (revision, path, line) => `src/commit/${revision}/${path}#L${line}`,
+};
+
+/** What comes before the branch in the address of one, after the name of the repository. */
+const BRANCH_PAGES: Record<string, RegExp> = {
+  "github.com": /^(?:tree|blob)\//,
+  "gitlab.com": /^(?:tree|blob)\//,
+  "bitbucket.org": /^(?:src|branch)\//,
+  "codeberg.org": /^src\/(?:branch|tag)\//,
 };
 
 /** Accepts an address the way people copy it: from the browser, from the "Clone" button, or typed. */
@@ -43,32 +53,54 @@ export function repositoryAt(address: string): RepositoryAddress {
   }
   if (url.username !== "" || url.password !== "") throw new RepositoryError("Leave the user name, password or token out of the address. Only public repositories can be read.");
   const host = url.host.toLowerCase().replace(/^www\./, "");
-  const path = url.pathname.split("/-/")[0]?.split("/").filter((part) => part !== "") ?? [];
+  const [start = "", gitlabPage = ""] = url.pathname.split("/-/");
+  const path = start.split("/").filter((part) => part !== "");
   const known = LINE_PAGES[host];
   const parts = known !== undefined && host !== "gitlab.com" ? path.slice(0, 2) : path;
+  const page = (host === "gitlab.com" ? gitlabPage.split("/").filter((part) => part !== "") : path.slice(parts.length)).join("/");
+  const branchPages = BRANCH_PAGES[host];
   const name = parts.join("/").replace(/\.git$/, "");
   if (!/^https?:$/.test(url.protocol) || address.trim().startsWith("/") || parts.length < (known === undefined ? 1 : 2) || name === "") throw notAnAddress();
   return {
     name, cloneUrl: `https://${host}/${name}.git`,
+    // HEAD is the main version, which is what is read when there is no branch.
+    branchPath: branchPages?.test(page) === true ? decoded(page.replace(branchPages, "")).replace(/^HEAD(?:\/.*)?$/, "") : "",
     lineUrl: (revision, file, line) => (known === undefined ? null : `https://${host}/${name}/${known(revision, file.split("/").map(encodeURIComponent).join("/"), line)}`),
   };
+}
+
+function decoded(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
+/** The branch or tag that a path starts with, in what `git ls-remote` lists. Names can have slashes in them too. */
+export function namedIn(refs: string, path: string): string | null {
+  const names = refs.split("\n").flatMap((line) => /\trefs\/(?:heads|tags)\/(.+?)(?:\^\{\})?$/.exec(line)?.[1] ?? []);
+  return names.filter((name) => path === name || path.startsWith(`${name}/`)).sort((a, b) => b.length - a.length)[0] ?? null;
 }
 
 const notAnAddress = (): RepositoryError => new RepositoryError("That does not look like the address of a Git repository. Open the repository in your browser, and copy the address from there.");
 
 /** Git must go to one of these addresses, which were just checked, and not look the name up again. */
-export function cloneArguments(cloneUrl: string, directory: string, addresses: string[]): string[] {
+function settingsFor(cloneUrl: string, addresses: string[]): string[] {
   const { hostname, port } = new URL(cloneUrl);
   const resolved = addresses.map((address) => (address.includes(":") ? `[${address}]` : address)).join(",");
   const config = {
     "protocol.allow": "never", "protocol.https.allow": "always", "http.followRedirects": "false", "core.hooksPath": devNull,
     ...(resolved === "" ? {} : { "http.curloptResolve": `${hostname}:${port === "" ? "443" : port}:${resolved}` }),
   };
-  return [
-    ...Object.entries(config).flatMap(([name, value]) => ["-c", `${name}=${value}`]),
-    "clone", "--quiet", "--bare", "--depth=1", "--single-branch", "--no-tags", "--no-recurse-submodules", `--filter=blob:limit=${MAX_FILE_BYTES}`, "--", cloneUrl, directory,
-  ];
+  return Object.entries(config).flatMap(([name, value]) => ["-c", `${name}=${value}`]);
 }
+
+export const cloneArguments = (cloneUrl: string, directory: string, addresses: string[], branch: string | null = null): string[] => [
+  ...settingsFor(cloneUrl, addresses),
+  "clone", "--quiet", "--bare", "--depth=1", "--single-branch", "--no-tags", "--no-recurse-submodules", `--filter=blob:limit=${MAX_FILE_BYTES}`,
+  ...(branch === null ? [] : [`--branch=${branch}`]), "--", cloneUrl, directory,
+];
 
 export function plainGitError(text: string): string {
   if (/could not read Username|not found|Authentication failed|error: 40[134]/i.test(text)) return "There is no public repository at that address. Check the address, and that the repository is not private.";
@@ -157,8 +189,15 @@ export async function readRepository(address: string, { workDir = tmpdir(), allo
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(new RepositoryError("Reading that repository took too long.")), timeoutMs);
   const watch = setInterval(() => void bytesIn(directory).then((bytes) => { if (bytes > MAX_CLONE_BYTES) controller.abort(new RepositoryError("That repository is too big to read here.")); }), 500);
+  const { cloneUrl, branchPath } = repository;
   try {
-    await git(cloneArguments(repository.cloneUrl, directory, addresses), { signal: controller.signal });
+    let branch: string | null = null;
+    if (branchPath !== "") {
+      const refs = await git([...settingsFor(cloneUrl, addresses), "ls-remote", "--heads", "--tags", "--", cloneUrl], { signal: controller.signal });
+      branch = namedIn(refs.toString(), branchPath);
+      if (branch === null) throw new RepositoryError("There is no such branch in that repository. Copy the address of a branch, or of the repository itself.");
+    }
+    await git(cloneArguments(cloneUrl, directory, addresses, branch), { signal: controller.signal });
     // Without its origin, Git does not go back for the files that were too big.
     await git(["-C", directory, "remote", "remove", "origin"], { signal: controller.signal });
     return { ...(await readCommit(directory, controller.signal)), repository };

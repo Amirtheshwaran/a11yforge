@@ -92,12 +92,6 @@ export class DailyCap {
     return true;
   }
 
-  /** Return a unit reserved by `take()` when the run never started. */
-  release(): void {
-    this.roll();
-    if (this.used > 0) this.used -= 1;
-  }
-
   get remaining(): number {
     this.roll();
     return this.limit - this.used;
@@ -134,6 +128,8 @@ export const DEFAULT_SOURCES_PER_HOUR_PER_CLIENT = 10;
 export const DEFAULT_TRUST_PROXY_HOPS = 1;
 
 const HOUR_MS = 60 * 60 * 1000;
+/** So many wrong passcodes a visitor may try in an hour. Enough for typing mistakes, too few for guessing. */
+const WRONG_PASSCODES = 20;
 
 /** Read a non-negative integer setting; invalid values fall back to the default. */
 export function readLimit(
@@ -154,6 +150,7 @@ export function runPasscode(env: NodeJS.ProcessEnv = process.env): string | null
 }
 
 export interface ApiLimits {
+  passcodesPerClient: FixedWindowLimiter;
   runsPerClient: FixedWindowLimiter;
   runsPerDay: DailyCap;
   scansPerClient: FixedWindowLimiter;
@@ -164,12 +161,10 @@ export function createApiLimits(
   env: NodeJS.ProcessEnv = process.env,
   now: () => number = Date.now,
 ): ApiLimits {
+  const runsPerHour = readLimit(env, RUNS_PER_HOUR_PER_CLIENT_ENV, DEFAULT_RUNS_PER_HOUR_PER_CLIENT);
   return {
-    runsPerClient: new FixedWindowLimiter(
-      readLimit(env, RUNS_PER_HOUR_PER_CLIENT_ENV, DEFAULT_RUNS_PER_HOUR_PER_CLIENT),
-      HOUR_MS,
-      now,
-    ),
+    passcodesPerClient: new FixedWindowLimiter(runsPerHour + WRONG_PASSCODES, HOUR_MS, now),
+    runsPerClient: new FixedWindowLimiter(runsPerHour, HOUR_MS, now),
     runsPerDay: new DailyCap(readLimit(env, MAX_RUNS_PER_DAY_ENV, DEFAULT_MAX_RUNS_PER_DAY), now),
     scansPerClient: new FixedWindowLimiter(
       readLimit(env, SCANS_PER_HOUR_PER_CLIENT_ENV, DEFAULT_SCANS_PER_HOUR_PER_CLIENT),

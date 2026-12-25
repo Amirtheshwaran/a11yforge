@@ -2,9 +2,10 @@ import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import type { Page } from "playwright";
 import type { AxeResults } from "axe-core";
+import { wordsForRule } from "@a11yforge/shared";
 import { normalizeAxeResults } from "../../scanner/normalize.js";
 import type { ElementFacts } from "../page-tools.js";
-import { buildProbeResult, newTraceRecorder, plural, type AccessibilityProbe, type ProbeContext } from "./types.js";
+import { buildProbeResult, listOf, newTraceRecorder, plural, type AccessibilityProbe, type ProbeContext } from "./types.js";
 
 /** Runs the local axe-core rules on every visited page. Findings are reported as the browser measured them. */
 
@@ -42,6 +43,30 @@ function describeSelectors(selectors: string[]): (ElementFacts | null)[] {
   });
 }
 
+/** A rule that needs a person: how many elements it is about, and the text of the first ones. */
+interface Undecided {
+  rule: string;
+  help: string;
+  count: number;
+  texts: string[];
+}
+
+/** Why axe leaves out single characters, icons and empty values. Nobody has to look at those. */
+const NOT_WORTH_A_LOOK = ["shortTextContent", "nonBmp", "emptyValue"];
+
+function wordsForUndecided({ rule, help, count, texts }: Undecided): string {
+  const them = count === 1 ? "it" : "them";
+  if (rule === "color-contrast") {
+    const where = texts.length === 0 ? "" : `${texts.length < count ? ", for example" : ":"} ${listOf(texts.map((text) => `"${text}"`))}`;
+    return `The contrast of ${count === 1 ? "a piece" : `${count} pieces`} of text could not be measured, because there is more than a plain color behind ${them}. Look at ${them} yourself${where}.`;
+  }
+  const title = wordsForRule(rule, count)?.title;
+  if (title === undefined) return `The automated rules could not decide this, so look at it yourself: ${help}.`;
+  // A page from another site inside this one. Not being able to look into it is all there is to say.
+  if (rule === "frame-tested") return `${title}.`;
+  return `Maybe ${title.charAt(0).toLowerCase()}${title.slice(1)}. The automated rules could not decide that, so look at ${them} yourself.`;
+}
+
 /** Extra captures for problems further down the page, so one probe cannot use up every screenshot. */
 const MAX_SCROLLED_SHOTS = 4;
 
@@ -57,18 +82,26 @@ export const axeProbe: AccessibilityProbe = {
     const trace = newTraceRecorder(ctx.pageUrl);
     trace.record("axe-scan-started", "Running automated accessibility checks in the page.");
     await loadAxe(page);
-    const axeResults = await page.evaluate(async (timeout) => {
+    const { axeResults, undecided } = await page.evaluate(async ({ timeout, skipped }) => {
       const results = await (window as unknown as AxeWindow).axe.run(document, { timeout, frameWaitTime: 5000 });
       const { find, isFalseAlarm } = window.__a11yforge;
-      const violations = results.violations.map((violation) => ({
-        ...violation,
-        nodes: violation.nodes.filter(({ target }) => {
-          const el = find(target.flat().map(String).join(" >>> "));
-          return el === null || !isFalseAlarm(violation.id, el);
-        }),
-      }));
-      return { ...results, violations: violations.filter(({ nodes }) => nodes.length > 0) };
-    }, 30_000);
+      type Rule = AxeResults["violations"][number];
+      const elementOf = ({ target }: Rule["nodes"][number]): Element | null => find(target.flat().map(String).join(" >>> "));
+      const real = (rule: Rule): Rule => ({ ...rule, nodes: rule.nodes.filter((node) => {
+        const el = elementOf(node);
+        return el === null || !isFalseAlarm(rule.id, el);
+      }) });
+      const open = results.incomplete.map(real).map(({ id, help, nodes }) => {
+        const worthALook = nodes.filter(({ any }) => !any.some(({ data }) => skipped.includes((data as { messageKey?: string } | null)?.messageKey ?? "")));
+        const texts = worthALook.map((node) => (elementOf(node)?.textContent ?? "").replace(/\s+/g, " ").trim()).filter((text) => text !== "");
+        return { rule: id, help, count: worthALook.length, texts: [...new Set(texts)].slice(0, 3).map((text) => (text.length > 40 ? `${text.slice(0, 39).trimEnd()}…` : text)) };
+      });
+      return {
+        axeResults: { ...results, violations: results.violations.map(real).filter(({ nodes }) => nodes.length > 0) },
+        undecided: open.filter(({ count }) => count > 0),
+      };
+    }, { timeout: 30_000, skipped: NOT_WORTH_A_LOOK });
+    for (const each of undecided) ctx.limit(`undecided-${each.rule}`, wordsForUndecided(each));
     trace.record("axe-scan-finished", `${axeResults.violations.length} rules reported a problem.`);
     const scan = normalizeAxeResults({
       axeResults, pageUrl: ctx.pageUrl, scanId: `${ctx.targetId}-axe`, startedAt, completedAt: new Date().toISOString(),
@@ -81,7 +114,7 @@ export const axeProbe: AccessibilityProbe = {
         probeId: "page-axe-scan",
         status: "passed",
         title: "The automated rules found no problems on this page.",
-        humanSummary: "Every automated rule that applies to this page passed. Rules like these catch common problems only, so this does not mean the page works for everyone.",
+        humanSummary: "No automated rule reported a problem. Rules like these catch common problems only, so this does not mean the page works for everyone.",
         actionTrace: trace.steps,
         screenshots,
         startedAt,

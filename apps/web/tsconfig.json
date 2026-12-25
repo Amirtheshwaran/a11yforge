@@ -7,10 +7,7 @@
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "incremental": true,
-    "moduleResolution": "Bundler",
-    "paths": {
-      "@/*": ["./*"]
-    }
+    "moduleResolution": "Bundler"
   },
   "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
   "exclude": ["node_modules"]

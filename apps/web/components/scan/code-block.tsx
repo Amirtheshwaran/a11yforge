@@ -10,10 +10,10 @@ function Line({ sign, parts }: { sign: "before" | "after"; parts: CodePart[] }):
 }
 
 /** Code as it is now and as it should be, with the difference marked. */
-export function CodeChange({ before, after, copyLabel }: { before: string; after: string; copyLabel: string }): React.JSX.Element {
+export function CodeChange({ before, after, copyLabel }: { before: string; after: string; copyLabel?: string }): React.JSX.Element {
   const parts = diffOf(dedent(before), dedent(after));
   return <div className="code-block">
     <pre tabIndex={0} aria-label="The change"><Line sign="before" parts={parts.before} /><Line sign="after" parts={parts.after} /></pre>
-    <CopyButton text={after} label={copyLabel} />
+    {copyLabel !== undefined && <CopyButton text={after} label={copyLabel} />}
   </div>;
 }

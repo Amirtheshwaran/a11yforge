@@ -1,6 +1,6 @@
 name: Demo site
 
-# Publishes the recorded repair to GitHub Pages as a static site.
+# Publishes the example check and the recorded repair to GitHub Pages, as plain files.
 
 on:
   push:

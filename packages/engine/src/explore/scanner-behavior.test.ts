@@ -44,6 +44,9 @@ const PAGES = {
   "/strict-csp": { html: pageOf(`<button type="button"></button>`), headers: { "content-security-policy": "default-src 'self'; script-src 'self'" } },
   "/same-names": pageOf(`<ul>${Array.from({ length: 14 }, (_, i) => `<li><a href="#story-${i}">Read more</a></li>`).join("")}</ul>`),
   "/unlabelled-field": pageOf(`<input type="text">`),
+  "/undecided": pageOf(`<div style="background: linear-gradient(#fff, #000)"><p style="color: #777">Words on a gradient</p><p style="color: #888">More of them</p><p style="color: #777">x</p></div>
+    <video src="/clip.mp4" width="320" height="180" controls aria-label="Clip"></video>
+    <iframe title="Map"></iframe><script>document.querySelector("iframe").src = location.origin.replace("127.0.0.1", "localhost") + "/unlabelled-field";</script>`),
 };
 
 describe("what the scanner reports about real pages", { concurrency: 4 }, () => {
@@ -115,6 +118,16 @@ describe("what the scanner reports about real pages", { concurrency: 4 }, () => 
 
   it("counts one unlabelled field once", async () => {
     assert.deepEqual(problemsOf(await site.scan("/unlabelled-field")), ["label"]);
+  });
+
+  it("says what the automated rules could not decide, and where", async () => {
+    const run = await site.scan("/undecided");
+    const said = run.limitations.map(({ message }) => message);
+    assert.ok(said.includes("The contrast of 2 pieces of text could not be measured, because there is more than a plain color behind them. Look at them yourself: \"Words on a gradient\" and \"More of them\"."), said.join("\n"));
+    assert.ok(said.includes("Maybe a video has no captions. The automated rules could not decide that, so look at it yourself."), said.join("\n"));
+    assert.ok(said.includes("An embedded part could not be checked."), said.join("\n"));
+    const rules = run.probeResults.find(({ probeId }) => probeId === "page-axe-scan");
+    assert.doesNotMatch(rules?.humanSummary ?? "", /every automated rule/i);
   });
 
   it("does not let dead links use up the pages it may test", async () => {

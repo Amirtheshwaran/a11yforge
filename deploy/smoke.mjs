@@ -3,9 +3,8 @@
 // Usage: node deploy/smoke.mjs <base-url> [scan-target-url]
 // Set SMOKE_SKIP_SCAN=1 for a light check that skips the real website scan.
 //
-// Makes real requests, including one real website scan. It makes no model calls:
-// POST /backend/runs is only exercised when the server reports no model key, so
-// it cannot start a paid run.
+// Makes real requests, including one real website scan. It never asks a model:
+// a new repair is only asked for where the server has to refuse it.
 
 const baseUrl = (process.argv[2] ?? "").replace(/\/$/, "");
 const scanTarget = process.argv[3] ?? "https://example.com/";
@@ -81,28 +80,31 @@ for (const path of ["/", "/console", "/explore/example"]) {
 }
 
 const demo = JSON.parse((await request(`${api}/runs/demo`)).body);
-check("recorded demo is ACCEPTED", demo.finalStatus === "ACCEPTED", demo.runId);
-const patch = await request(`${api}/runs/${demo.runId}/artifacts/repair-diff.patch`);
-check("recorded first-attempt patch is served", patch.ok);
-const shot = await request(`${api}/runs/${demo.runId}/artifacts/focus-escaped.png`);
-check("recorded failure screenshot is served", shot.ok && shot.contentType.startsWith("image/"));
+check("the recorded repair ended well", demo.state === "ACCEPTED", demo.id);
+const pictures = [demo.before, ...(demo.tries ?? []).map(({ walk }) => walk)].flatMap((walk) => walk?.picture?.file ?? []);
+check("the recorded repair has pictures", pictures.length > 1, String(pictures.length));
+for (const picture of pictures) {
+  const res = await request(`${api}/runs/${demo.id}/artifacts/${picture}`);
+  check(`picture of the recorded repair: ${picture}`, res.ok && res.contentType.startsWith("image/"), String(res.status));
+}
 
 for (const target of ["http://127.0.0.1:3001/health", "http://169.254.169.254/latest/meta-data/", "http://localhost/"]) {
   const res = await postJson(`${api}/explorations`, { url: target });
   check(`private target refused: ${target}`, res.status === 400, String(res.status));
 }
-for (const address of ["/etc", "file:///etc", "https://localhost/a/b"]) {
+for (const address of ["/etc", "file:///etc"]) {
   const res = await postJson(`${api}/explorations/example/source`, { address });
   check(`not a public repository, so refused: ${address}`, res.status === 400, String(res.status));
 }
 const exampleCode = JSON.parse((await request(`${api}/explorations/example/source`)).body);
 check("the example shows its problems in the code", exampleCode.report?.problems.length > 0, exampleCode.state);
 
-if (health.modelConfigured === false) {
-  const live = await request(`${api}/runs`, { method: "POST" });
-  check("paid live run refused without a model key", live.status === 503, String(live.status));
+// A new repair costs money, so a public server either cannot make one or asks for a passcode.
+if (health.modelConfigured === true && health.runPasscodeRequired !== true) {
+  check("not everyone can start a repair that costs money", false, "set A11YFORGE_RUN_PASSCODE, or remove MODEL_API_KEY");
 } else {
-  check("server holds no model key", false, "public hosting must leave MODEL_API_KEY unset");
+  const res = await request(`${api}/runs`, { method: "POST" });
+  check("not everyone can start a repair that costs money", res.status === (health.modelConfigured ? 401 : 503), String(res.status));
 }
 
 if (process.env["SMOKE_SKIP_SCAN"] === "1") {
@@ -137,6 +139,15 @@ if (typeof screenshot === "string") {
 }
 const page = await request(`${baseUrl}/explore/${runId}`);
 check("result deep link loads", page.ok, String(page.status));
+
+// Reading the code of a site must not open addresses inside the server's own network either.
+await postJson(`${api}/explorations/${runId}/source`, { address: "https://localhost/a/b" });
+let source = { state: "READING" };
+for (let tries = 0; source.state === "READING" && tries < 20; tries += 1) {
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  source = JSON.parse((await request(`${api}/explorations/${runId}/source`)).body);
+}
+check("private repository address refused: https://localhost/a/b", source.state === "FAILED" && /not on the public internet/.test(source.error), source.error ?? source.state);
 
 console.log(failures === 0 ? "\nAll smoke checks passed." : `\n${failures} smoke check(s) failed.`);
 process.exit(failures === 0 ? 0 : 1);

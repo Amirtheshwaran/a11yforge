@@ -1,22 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import "./styles.css";
 
-/**
- * Deliberately inaccessible product/checkout page.
- *
- * DO NOT FIX the accessibility defects marked DEFECT below. They are
- * intentional test fixtures for the Phase 1 deterministic scanner
- * (see README.md) and the Phase 2 keyboard scenario
- * (`pnpm scenario:fixture`). Fixing them silently breaks `pnpm scan:fixture`
- * and `pnpm scenario:fixture` expectations and the engine tests.
- */
 export default function App() {
   const [quantity, setQuantity] = useState(1);
   const [modalOpen, setModalOpen] = useState(false);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
 
-  // Move keyboard focus into the dialog when it opens (correct behavior).
-  // Focus containment itself is deliberately NOT implemented (DEFECT E).
+  // Move keyboard focus into the dialog when it opens.
   useEffect(() => {
     if (modalOpen) {
       closeButtonRef.current?.focus();
@@ -31,7 +21,6 @@ export default function App() {
       <main className="content">
         <h1>Everyday Ceramic Mug</h1>
 
-        {/* DEFECT B (image-alt): product image with no alt attribute at all. */}
         <img className="product-image" src="/product.svg" />
 
         <p className="price">$18.00</p>
@@ -39,11 +28,6 @@ export default function App() {
         <section aria-labelledby="quantity-heading">
           <h2 id="quantity-heading">Quantity</h2>
           <div className="quantity-row">
-            {/*
-             * DEFECT A (button-name): decrement control shows only a minus
-             * icon with no accessible name (no text, aria-label, or title).
-             * The increment button is intentionally correct for contrast.
-             */}
             <button
               type="button"
               className="quantity-decrement"
@@ -81,16 +65,7 @@ export default function App() {
             />
           </div>
           <div className="field">
-            {/*
-             * DEFECT C (label): visual "Email" text is a plain div, not a
-             * <label>, so the input has no programmatically associated label.
-             * The Full name field above is intentionally correct for contrast.
-             */}
             <div className="field-label-text">Email</div>
-            {/*
-             * No placeholder here either: axe-core accepts a non-empty
-             * placeholder as a label, so one would mask defect C.
-             */}
             <input
               id="email"
               name="email"
@@ -98,10 +73,6 @@ export default function App() {
               autoComplete="email"
             />
           </div>
-          {/*
-           * DEFECT D (color-contrast): #999 on white is ~2.85:1, well below
-           * the 4.5:1 required for small text.
-           */}
           <p className="fine-print">
             Shipping is calculated at checkout and may take up to 10 days.
           </p>
@@ -115,15 +86,6 @@ export default function App() {
           >
             Proceed to checkout
           </button>
-          {/*
-           * DEFECT E (focus containment, Phase 2): the checkout dialog has
-           * NO focus trap, and the page behind it is deliberately NOT made
-           * inert. Repeated Tab presses walk out of the dialog onto
-           * background controls while the modal stays open. Do NOT add a
-           * focus trap, `inert`, or `tabindex="-1"` to background content.
-           * Markup stays semantic (`role="dialog"`, labelled by its title)
-           * so the failure is interaction-only, not invalid markup.
-           */}
           {modalOpen && (
             <div className="modal-overlay">
               <div
@@ -169,11 +131,6 @@ export default function App() {
         </section>
       </main>
       <footer className="site-footer">
-        {/*
-         * Background controls: focusable elements behind the modal that a
-         * correct focus trap would keep unreachable while the dialog is
-         * open. They are the deterministic escape targets for DEFECT E.
-         */}
         <a id="background-control" href="#shipping-info">
           Shipping info
         </a>{" "}

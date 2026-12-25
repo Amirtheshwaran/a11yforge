@@ -51,21 +51,21 @@ export async function openTestSite(pages: Record<string, string | TestPage>): Pr
     runsDir,
     requests,
     scan: async (path, policy = {}, emit = () => undefined) => {
-      const fixErrors: string[] = [];
+      const broken: unknown[] = [];
       const run = await runExploration({
         runId: path.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "") || "root",
         entryUrl: `${origin}${path}`,
         runsDir,
         allowPrivate: true,
         policy: { maxPages: 1, ...policy },
-        onFixError: (reasons) => fixErrors.push(...reasons),
+        onProblem: (problem) => broken.push(problem),
         emit,
       });
       // An empty result from a scan that never ran must not pass a "no problems" test.
-      if (run.state !== "COMPLETED") throw new Error(`The scan did not complete: ${run.error}`);
+      if (run.state !== "COMPLETED") throw new Error(`The scan did not complete: ${run.error}`, { cause: broken[0] });
       const unfinished = run.limitations.find((limitation) => limitation.code === "probe-error");
       if (unfinished !== undefined) throw new Error(unfinished.message);
-      if (fixErrors.length > 0) throw new Error(`A fix broke off: ${fixErrors.join("; ")}`);
+      if (broken.length > 0) throw new Error(broken.map(String).join("; "));
       return run;
     },
     close: async () => {

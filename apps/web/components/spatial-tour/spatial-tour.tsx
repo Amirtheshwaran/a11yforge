@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Problem } from "../../lib/problems";
 import type { TourChapter, TourModel } from "../../lib/tour-model";
 import type { TourMotion } from "./SpatialScene";
+import { CheckList } from "../repair/check-list";
 import { FixStatus } from "../scan/fix-status";
 import { usePrefersReducedMotion } from "../scene/use-reduced-motion";
 import { CaptureScene } from "./CaptureScene";
@@ -13,21 +14,19 @@ import { copyTransitionTiming } from "../../lib/tour-motion";
 
 const Scene = dynamic(() => import("./SpatialScene").then((module) => module.SpatialScene), { ssr: false });
 
-const NAMES: Record<TourChapter["kind"], string> = { overview: "Website", finding: "Problem", interaction: "Failure", source: "Code", repair: "Attempt 1", rejection: "Rejected", revision: "Attempt 2", verification: "Proof", summary: "All fixes" };
-
 interface Props {
   model: TourModel;
   id?: string;
   /** Opens the fix for a problem without losing the place in the tour. */
   onShowFix?: (problem: Problem) => void;
-  /** The list below the tour that has everything in it. */
-  list?: { href: string; label: string };
+  /** What is below the tour and has everything in it. */
+  list: { href: string; label: string };
 }
 
 /** What a problem is about is said on its stop. Its number is what ties it to the picture and the list. */
 function StopButton({ item, current, onClick }: { item: TourChapter; current: boolean; onClick: () => void }): React.JSX.Element {
   const { problem } = item;
-  return <button type="button" onClick={onClick} aria-current={current ? "step" : undefined} data-number={problem !== null} title={problem?.title} aria-label={problem === null ? undefined : `${problem.number}: ${problem.title}`}>{problem === null ? NAMES[item.kind] : problem.number}</button>;
+  return <button type="button" onClick={onClick} aria-current={current ? "step" : undefined} data-number={problem !== null} title={problem?.title} aria-label={problem === null ? undefined : `${problem.number}: ${problem.title}`}>{item.name}</button>;
 }
 
 /** One persistent renderer and one scroll timeline for both recorded and live evidence. */
@@ -133,9 +132,9 @@ export function SpatialTour({ model, id = "spatial-tour", onShowFix, list }: Pro
     panels.current[active]?.scrollTo({ top: 0, behavior: "instant" });
   }, [active, reduced]);
 
-  if (chapter === undefined) return <p>There is nothing to show for this scan.</p>;
+  if (chapter === undefined) return <p>There is nothing to show here.</p>;
   return <section ref={root} id={id} className="spatial-tour" aria-label={model.label} style={{ "--tour-chapters": count } as React.CSSProperties} data-ready={presented} data-renderer={useCaptureScene ? "css" : hasCapture ? "webgl" : "missing"} data-reduced={reduced}>
-    <a className="skip-link" href={list?.href ?? `#${id}-end`}>{list === undefined ? "Skip the 3D view" : `Skip the 3D view: ${list.label.toLowerCase()}`}</a>
+    <a className="skip-link" href={list.href}>Skip the 3D view: {list.label.toLowerCase()}</a>
     <div ref={sticky} className="tour-sticky">
       <div className="tour-topline">
         <p><strong>{model.label}</strong> <span>{model.note}</span></p>
@@ -155,19 +154,19 @@ export function SpatialTour({ model, id = "spatial-tour", onShowFix, list }: Pro
       <div className="tour-copy-scrim" aria-hidden="true" />
       {model.chapters.map((item, index) => {
         const { problem } = item;
-        return <article key={item.id} ref={(element) => { panels.current[index] = element; }} className={`tour-copy tour-copy-${item.kind}`} data-active={active === index} aria-hidden={active !== index} inert={active !== index}>
+        return <article key={item.id} ref={(element) => { panels.current[index] = element; }} className={`tour-copy tour-copy-${item.kind}`} data-outcome={item.outcome} data-active={active === index} aria-hidden={active !== index} inert={active !== index}>
           {item.eyebrow !== "" && <p data-tour-copy className="tour-eyebrow">{item.eyebrow}</p>}
           {index === 0 ? <h1 id={`${id}-title`} tabIndex={-1} data-tour-copy>{item.title}</h1> : <h2 data-tour-copy>{item.title}</h2>}
           <p data-tour-copy className="tour-description">{item.body}</p>
           {item.facts.length > 0 && <ul data-tour-copy className="tour-facts">{item.facts.map((fact, fi) => <li key={`${fi}:${fact}`}>{fact}</li>)}</ul>}
+          {item.checks.length > 0 && <div data-tour-copy><CheckList checks={item.checks} /></div>}
           {item.focusSteps.length > 0 && <ol data-tour-copy className="tour-focus-order" aria-label="Where focus went">{item.focusSteps.map((step, si) => <li key={si} data-failed={step.failed}><span>{si + 1}</span>{step.label}{step.failed && <strong>{problem?.kind === "keyboard-trap" ? "Stuck" : "Escaped"}</strong>}</li>)}</ol>}
           {problem !== null && <p data-tour-copy className="tour-status"><FixStatus problem={problem} /></p>}
           {problem !== null && onShowFix !== undefined && <div data-tour-copy className="tour-actions"><button type="button" className="solid-button" onClick={() => onShowFix(problem)}>How do I fix this?</button></div>}
-          {(index === 0 || item.kind === "summary") && list !== undefined && <div data-tour-copy className="tour-actions">
+          {(index === 0 || index === count - 1) && <div data-tour-copy className="tour-actions">
             <a className="solid-button" href={list.href}>{list.label}</a>
-            {index === 0 && count > 1 && <button type="button" className="quiet-button" onClick={() => goTo(1)}>Walk through them <span aria-hidden="true">↓</span></button>}
+            {index === 0 && count > 1 && <button type="button" className="quiet-button" onClick={() => goTo(1)}>{model.next} <span aria-hidden="true">↓</span></button>}
           </div>}
-          {index === 0 && list === undefined && <div data-tour-copy className="tour-actions"><button type="button" className="solid-button" onClick={() => goTo(1)}>Follow the repair <span aria-hidden="true">↓</span></button></div>}
         </article>;
       })}
       {count > 1 && <div className="tour-bottom">
@@ -178,6 +177,5 @@ export function SpatialTour({ model, id = "spatial-tour", onShowFix, list }: Pro
         <button type="button" disabled={active === count - 1} onClick={() => goTo(active + 1)}>Next<span aria-hidden="true"> →</span></button>
       </div>}
     </div>
-    <div id={`${id}-end`} className="tour-end" />
   </section>;
 }

@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { cloneArguments, plainGitError, readCommit, readRepository, repositoryAt } from "./repository.js";
+import { cloneArguments, namedIn, plainGitError, readCommit, readRepository, repositoryAt } from "./repository.js";
 
 describe("the address of a repository", () => {
   const cloneUrl = (address: string): string => repositoryAt(address).cloneUrl;
@@ -18,6 +18,24 @@ describe("the address of a repository", () => {
     assert.equal(cloneUrl("https://gitlab.com/group/team/site/-/tree/main"), "https://gitlab.com/group/team/site.git");
     assert.equal(cloneUrl("https://bitbucket.org/owner/site/src/main/"), "https://bitbucket.org/owner/site.git");
     assert.equal(cloneUrl("https://git.example.org:8443/team/app"), "https://git.example.org:8443/team/app.git");
+  });
+
+  it("may be the address of a branch", () => {
+    const branch = (address: string): string => repositoryAt(address).branchPath;
+    for (const [address, expected] of [
+      ["https://github.com/owner/site", ""],
+      ["https://github.com/owner/site/tree/new-design", "new-design"],
+      ["https://github.com/owner/site/tree/fix/menu/src", "fix/menu/src"],
+      ["https://github.com/owner/site/blob/main/index.html?plain=1#L3", "main/index.html"],
+      ["https://github.com/owner/site/tree/caf%C3%A9", "caf\u00e9"],
+      ["https://github.com/owner/site/issues/3", ""],
+      ["https://github.com/owner/site/tree/HEAD/packages/web", ""],
+      ["https://gitlab.com/group/team/site/-/tree/dev/src?ref_type=heads", "dev/src"],
+      ["https://gitlab.com/group/team/site/-/issues", ""],
+      ["https://bitbucket.org/owner/site/src/main/", "main"],
+      ["https://codeberg.org/owner/site/src/branch/dev/src", "dev/src"],
+      ["https://git.example.org/team/app", ""],
+    ] as const) assert.equal(branch(address), expected, address);
   });
 
   it("leads back to the exact line, on sites that have pages for that", () => {
@@ -36,6 +54,25 @@ describe("the address of a repository", () => {
   });
 });
 
+describe("the branch in an address", () => {
+  const refs = ["a1\tHEAD", "a1\trefs/heads/main", "b2\trefs/heads/fix/menu", "c3\trefs/heads/fix/menu-2", "d4\trefs/tags/v1.0", "d5\trefs/tags/v1.0^{}", ""].join("\n");
+
+  it("is found although its name and the folder after it are both separated by a slash", () => {
+    assert.equal(namedIn(refs, "main"), "main");
+    assert.equal(namedIn(refs, "main/src/pages"), "main");
+    assert.equal(namedIn(refs, "fix/menu"), "fix/menu");
+    assert.equal(namedIn(refs, "fix/menu/src"), "fix/menu");
+    assert.equal(namedIn(refs, "fix/menu-2/src"), "fix/menu-2");
+    assert.equal(namedIn(refs, "v1.0"), "v1.0");
+  });
+
+  it("is not replaced by another one when it does not exist", () => {
+    assert.equal(namedIn(refs, "mainland"), null);
+    assert.equal(namedIn(refs, "fix"), null);
+    assert.equal(namedIn("", "main"), null);
+  });
+});
+
 describe("cloning", () => {
   it("refuses addresses that are not public before git runs", async () => {
     for (const host of ["localhost", "127.0.0.1", "10.0.0.1", "169.254.169.254", "100.64.0.1", "[fd00::1]", "[::1]"]) {
@@ -48,6 +85,13 @@ describe("cloning", () => {
     for (const part of ["--depth=1", "--bare", "--no-recurse-submodules", "http.followRedirects=false", "protocol.allow=never", "protocol.https.allow=always", "core.hooksPath=/dev/null", "http.curloptResolve=git.example.org:8443:93.184.215.14,[2606:4700::1]"]) {
       assert.ok(text.includes(part), part);
     }
+  });
+
+  it("takes the branch that was asked for, whatever its name looks like", () => {
+    const args = cloneArguments("https://github.com/owner/site.git", "/tmp/x", [], "--upload-pack=x");
+    assert.ok(args.includes("--branch=--upload-pack=x"));
+    assert.ok(args.indexOf("--branch=--upload-pack=x") < args.indexOf("--"));
+    assert.ok(!cloneArguments("https://github.com/owner/site.git", "/tmp/x", []).some((arg) => arg.startsWith("--branch")));
   });
 
   it("says in plain words what went wrong, and nothing about the server", () => {

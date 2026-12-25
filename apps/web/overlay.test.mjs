@@ -1,35 +1,12 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { dimCutoutClip, isDrawableHighlight, poseFor, sourceEvidenceOf, toPercentBox } from "./lib/overlay.ts";
+import { highlightToPlane, isDrawableHighlight, poseFor, toPercentBox } from "./lib/overlay.ts";
 
 /**
  * Overlay geometry: percentages keep boxes aligned at any display size;
  * validity rules keep degenerate, offscreen, and page-level boxes out of
  * the viewer (those findings use the honest unlocatable fallback).
  */
-
-describe("selected source evidence", () => {
-  const box = { screenshot: "measured.png", x: 20, y: 30, width: 100, height: 40, viewportWidth: 1280, viewportHeight: 720 };
-  const finding = { findingId: "selected", pageUrl: "https://example.com/about", screenshots: ["other.png"], highlights: [box] };
-  const run = { findings: [finding], screenshots: ["other.png", "measured.png"], pageCaptures: [{ pageUrl: "https://example.com/", screenshot: "other.png" }] };
-  it("shows no unrelated capture for a missing or invalid finding", () => {
-    const empty = { finding: null, screenshot: null, highlight: null };
-    assert.deepEqual(sourceEvidenceOf(null, "selected"), empty);
-    assert.deepEqual(sourceEvidenceOf(run, "missing"), empty);
-  });
-  it("selects the registered capture belonging to the measured location", () => {
-    assert.deepEqual(sourceEvidenceOf(run, "selected"), { finding, screenshot: "measured.png", highlight: box });
-  });
-  it("ignores unregistered images and does not borrow an unrelated page capture", () => {
-    const absent = { ...finding, screenshots: ["missing.png"], highlights: [{ ...box, screenshot: "missing.png" }] };
-    assert.deepEqual(sourceEvidenceOf({ ...run, findings: [absent] }, "selected"), { finding: absent, screenshot: null, highlight: null });
-    assert.equal(sourceEvidenceOf({ ...run, findings: [absent], pageCaptures: [{ pageUrl: finding.pageUrl, screenshot: "other.png" }] }, "selected").screenshot, "other.png");
-  });
-  it("retains a real screenshot without inventing geometry", () => {
-    const unlocated = { ...finding, highlights: [{ ...box, width: 0 }] };
-    assert.deepEqual(sourceEvidenceOf({ ...run, findings: [unlocated] }, "selected"), { finding: unlocated, screenshot: "other.png", highlight: null });
-  });
-});
 
 describe("overlay geometry", () => {
   it("converts boxes to percentages of the native shot", () => {
@@ -73,13 +50,6 @@ describe("overlay geometry", () => {
       true,
     );
   });
-
-  it("builds a dim cutout around the active box", () => {
-    const clip = dimCutoutClip({ left: 10, top: 20, width: 30, height: 40 });
-    assert.ok(clip.startsWith("polygon(evenodd,"));
-    assert.ok(clip.includes("10% 20%"));
-    assert.ok(clip.includes("40% 60%"));
-  });
 });
 
 describe("moving a picture to the marked places", () => {
@@ -103,5 +73,21 @@ describe("moving a picture to the marked places", () => {
   it("keeps every marked place in view", () => {
     const { scale } = poseFor([at(100, 100, 40, 20), at(400, 200, 40, 20)], 4);
     assert.ok(340 * scale <= 1000 && 120 * scale <= 500 && scale > 1, String(scale));
+  });
+});
+
+describe("boxes in the 3D view", () => {
+  const plane = { width: 10, height: 5 };
+  const at = (x, y, width, height) => ({ x, y, width, height, viewportWidth: 1000, viewportHeight: 500 });
+  const rounded = ({ center, rect }) => [center.x, center.y, rect.x, rect.y, rect.width, rect.height].map((value) => Math.round(value * 1000) / 1000);
+
+  it("have their middle at 0 and grow upwards", () => {
+    assert.deepEqual(rounded(highlightToPlane(at(0, 0, 1000, 500), plane)), [0, 0, -5, -2.5, 10, 5]);
+    assert.deepEqual(rounded(highlightToPlane(at(0, 0, 100, 50), plane)), [-4.5, 2.25, -5, 2, 1, 0.5]);
+    assert.deepEqual(rounded(highlightToPlane(at(900, 450, 100, 50), plane)), [4.5, -2.25, 4, -2.5, 1, 0.5]);
+  });
+
+  it("are nowhere when the size of the picture is not known", () => {
+    assert.deepEqual(rounded(highlightToPlane({ ...at(5, 5, 10, 10), viewportWidth: 0, viewportHeight: 0 }, plane)), [-5, 2.5, -5, 2.5, 0, 0]);
   });
 });

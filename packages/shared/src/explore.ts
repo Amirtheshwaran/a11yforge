@@ -319,21 +319,6 @@ export const ExplorationRunSchema = z.object({
 
 export type ExplorationRun = z.infer<typeof ExplorationRunSchema>;
 
-export const ExplorationSummarySchema = z.object({
-  runId: z.string().min(1),
-  entryUrl: z.string().min(1),
-  state: z.enum(["RUNNING", "COMPLETED", "FAILED", "CANCELLED"]),
-  confirmedFailures: z.number().int().min(0),
-  automatedFindings: z.number().int().min(0),
-  observations: z.number().int().min(0),
-  notTested: z.number().int().min(0),
-  pagesVisited: z.number().int().min(0),
-  startedAt: z.string().min(1),
-  finishedAt: z.string().nullable().default(null),
-});
-
-export type ExplorationSummary = z.infer<typeof ExplorationSummarySchema>;
-
 /**
  * One saved home-page scan listed in the example gallery (`GET /examples`).
  * Written by `deploy/seed-examples.mjs` from real finished runs; the counts
@@ -343,11 +328,11 @@ export const ExampleScanSchema = z.object({
   runId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/),
   name: z.string().min(1).max(80),
   url: z.string().url(),
-  scannedAt: z.string().min(1),
-  /** Confirmed failures plus automated findings. */
+  scannedAt: z.iso.datetime(),
+  /** Counted the way the results page counts them. */
   problems: z.number().int().min(0),
-  /** Critical problems, shown as "need attention first". */
-  attentionFirst: z.number().int().min(0),
+  /** How many of them have a fix that works. */
+  fixed: z.number().int().min(0).default(0),
 });
 
 export type ExampleScan = z.infer<typeof ExampleScanSchema>;
@@ -358,32 +343,6 @@ export const ExampleScanListSchema = z.object({
 });
 
 export type ExampleScanList = z.infer<typeof ExampleScanListSchema>;
-
-/** Project a finished run into its human-readable summary counts. */
-export function summarizeExploration(run: ExplorationRun): ExplorationSummary {
-  let confirmedFailures = 0;
-  let automatedFindings = 0;
-  let observations = 0;
-  let notTested = 0;
-  for (const finding of run.findings) {
-    if (finding.category === "confirmed-failure") confirmedFailures += 1;
-    else if (finding.category === "automated-finding") automatedFindings += 1;
-    else if (finding.category === "observation") observations += 1;
-    else notTested += 1;
-  }
-  return {
-    runId: run.runId,
-    entryUrl: run.target.entryUrl,
-    state: run.state,
-    confirmedFailures,
-    automatedFindings,
-    observations,
-    notTested,
-    pagesVisited: run.pagesVisited.length,
-    startedAt: run.startedAt,
-    finishedAt: run.finishedAt,
-  };
-}
 
 /** Allow-listed exploration artifact names (screenshots + json only). */
 const EXPLORATION_ARTIFACT_PATTERN = /^(screenshot-[0-9]+\.png|fix-[0-9]+-(before|after)\.png|exploration\.json)$/;

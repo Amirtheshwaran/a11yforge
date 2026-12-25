@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { ExplorationFindingSchema } from "@a11yforge/shared";
-import { checksOf, headlineOf, kindOf, limitsOf, noteOf, pageNameOf, placesOf, problemsOf, statusTextOf } from "./lib/problems.ts";
+import { checksOf, headlineOf, kindOf, limitsOf, noteOf, pageNameOf, placesOf, problemsOf, showcasesOf, statusTextOf } from "./lib/problems.ts";
 
 const SITE = "https://shop.test";
 const BOX = { screenshot: "one.png", x: 10, y: 10, width: 50, height: 20, viewportWidth: 1280, viewportHeight: 720, label: "image", selector: "img" };
@@ -201,6 +201,17 @@ describe("what could not be checked", () => {
   });
 });
 
+describe("text whose contrast could not be measured", () => {
+  const limit = (page, message) => ({ code: "undecided-color-contrast", pageUrl: `${SITE}${page}`, message });
+
+  it("is said once for several pages, and with its words for one", () => {
+    const [one, two] = [limit("/", "The contrast of 2 pieces of text could not be measured."), limit("/new", "The contrast of 9 pieces of text could not be measured.")];
+    assert.deepEqual(limitsOf({ limitations: [one] }), [{ text: one.message, pages: [] }]);
+    const [both, ...rest] = limitsOf({ limitations: [one, two] });
+    assert.deepEqual([both.text, both.pages, rest], ["The contrast of some text could not be measured on 2 pages, because there is more than a plain color behind it. Look at it yourself.", [one.pageUrl, two.pageUrl], []]);
+  });
+});
+
 describe("page names", () => {
   it("are short, and mark the first page", () => {
     assert.equal(pageNameOf(`${SITE}/`), "/");
@@ -229,5 +240,30 @@ describe("what was checked", () => {
 
   it("leaves out checks that did not finish", () => {
     assert.deepEqual(checksOf({ probeResults: [probe("page-axe-scan", "not-tested", "The automated checks could not run."), probe("x", "inconclusive", "Unclear.")] }), []);
+  });
+});
+
+describe("the problems that the home page shows", () => {
+  const images = { before: "fix-0-before.png", after: "fix-0-after.png" };
+  const heard = { before: { role: "textbox", name: "" }, after: { role: "textbox", name: "Email" } };
+  const edit = (overrides = {}) => ({ selector: "input", before: "<input>", after: "<input aria-label=\"Email\">", heard, words: { text: "Email", from: "the words next to it", guessed: false }, ...overrides });
+  const chosen = (...findings) => showcasesOf(list(...findings)).map(({ problem, heard: said, pictures }) => [problem.kind, said ?? pictures]);
+
+  it("are one that can be heard and one that can be seen", () => {
+    assert.deepEqual(chosen(
+      finding("color-contrast", "/", { severity: "critical", fix: fix({ images }) }),
+      finding("html-has-lang", "/", { severity: "critical", fix: fix() }),
+      finding("label", "/", { fix: fix({ edits: [edit()] }) }),
+    ), [["label", heard], ["color-contrast", images]]);
+  });
+
+  it("have a change that solves all of it, and is short enough to read there", () => {
+    assert.deepEqual(chosen(finding("color-contrast", "/", { affected: 2, fix: fix({ status: "partial", total: 2, images }) })), []);
+    assert.deepEqual(chosen(finding("color-contrast", "/", { fix: fix({ edits: [], images }) }), finding("label", "/")), []);
+    assert.deepEqual(chosen(finding("color-contrast", "/", { fix: fix({ images, edits: [1, 2, 3].map((number) => edit({ selector: `p:nth-child(${number})` })) }) })), []);
+  });
+
+  it("have no words that are only a guess", () => {
+    assert.deepEqual(chosen(finding("label", "/", { fix: fix({ edits: [edit({ words: { text: "Email", from: "its id", guessed: true } })] }) })), []);
   });
 });

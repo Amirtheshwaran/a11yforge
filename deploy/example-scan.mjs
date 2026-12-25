@@ -1,9 +1,12 @@
 /**
- * Saves a real scan of the test shop as the example that ships with the app,
- * and where its problems are in the public repository of this project.
+ * Saves a real scan of the practice shop as the example that ships with the
+ * app, and where its problems are in the public repository of this project.
  *
- *   pnpm build && pnpm fixture:dev   (in another terminal)
+ *   pnpm build && pnpm shop   (in another terminal)
  *   pnpm demo:scan
+ *
+ * After a change to the shop, push it first. While it is on a branch, set
+ * EXAMPLE_SOURCE to the address of that branch.
  */
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -24,8 +27,8 @@ if (run.state !== "COMPLETED") throw new Error(run.error ?? `The scan ended as $
 console.log(`\nSaved ${run.findings.length} findings and ${run.screenshots.length} pictures in ${join(scans, "example")}`);
 
 // The shop on GitHub has to be the one that was scanned, or the lines would be wrong.
-const source = await findInRepository(run, "https://github.com/Amirtheshwaran/a11yforge");
+const source = await findInRepository(run, process.env["EXAMPLE_SOURCE"] ?? "https://github.com/Amirtheshwaran/a11yforge");
 const lost = source.problems.filter(({ places, missing }) => places.length === 0 || missing > 0 || places.some(({ file, sure }) => !sure || !file.startsWith("fixtures/broken-shop/")));
-if (lost.length > 0) throw new Error(`Not found in the code of the test shop: ${lost.map(({ problem }) => problem).join(", ")}`);
+if (lost.length > 0) throw new Error(`Not found in the code of the practice shop: ${lost.map(({ problem }) => problem).join(", ")}`);
 await writeFile(join(scans, "example", "source.json"), `${JSON.stringify(source, null, 2)}\n`);
 console.log(`Found all of them in ${source.repository} at ${source.revision}`);

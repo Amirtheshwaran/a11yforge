@@ -96,9 +96,9 @@ describe("exploration routes", () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     // The stubbed engine wrote no files; plant one via the shared runs dir.
     const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
-    const { resolveLiveRunsDir } = await import("./runs.js");
-    await mkdir(join(resolveLiveRunsDir(), runId), { recursive: true });
-    await writeFile(join(resolveLiveRunsDir(), runId, "screenshot-0.png"), png);
+    const { runsDir } = await import("./folders.js");
+    await mkdir(join(runsDir(), runId), { recursive: true });
+    await writeFile(join(runsDir(), runId, "screenshot-0.png"), png);
     const good = await app.inject({ method: "GET", url: `/explorations/${runId}/screenshots/screenshot-0.png` });
     assert.equal(good.statusCode, 200);
     assert.match(good.headers["content-type"] ?? "", /image\/png/);
@@ -107,7 +107,7 @@ describe("exploration routes", () => {
     const json = await app.inject({ method: "GET", url: `/explorations/${runId}/screenshots/exploration.json` });
     assert.equal(json.statusCode, 404);
     // Never leak test artifacts into the local runs directory.
-    await rm(join(resolveLiveRunsDir(), runId), { recursive: true, force: true });
+    await rm(join(runsDir(), runId), { recursive: true, force: true });
   });
 
   it("streams each step with its picture, and says when the scan has ended", async () => {
@@ -279,7 +279,7 @@ describe("exploration routes", () => {
       assert.deepEqual(empty.json(), { generatedAt: null, examples: [] });
 
       const example = (runId: string) => ({
-        runId, name: "Example", url: "https://example.com/", scannedAt: "2026-11-04T00:00:00.000Z", problems: 2, attentionFirst: 1,
+        runId, name: "Example", url: "https://example.com/", scannedAt: "2026-11-04T00:00:00.000Z", problems: 2, fixed: 1,
       });
       await mkdir(join(runsDir, "exp-present"), { recursive: true });
       await writeFile(join(runsDir, "exp-present", "exploration.json"), JSON.stringify(finishedRun("exp-present")));
@@ -288,6 +288,11 @@ describe("exploration routes", () => {
       }));
       const listed = await app.inject({ method: "GET", url: "/examples" });
       assert.deepEqual(listed.json(), { generatedAt: "2026-11-04T00:00:00.000Z", examples: [example("exp-present")] });
+
+      // A list from before fixes were tried has no number for them, and there were none.
+      await writeFile(join(dataDir, "examples.json"), JSON.stringify({ examples: [{ ...example("exp-present"), fixed: undefined }] }));
+      const old = await app.inject({ method: "GET", url: "/examples" });
+      assert.deepEqual(old.json(), { generatedAt: null, examples: [{ ...example("exp-present"), fixed: 0 }] });
 
       await writeFile(join(dataDir, "examples.json"), JSON.stringify({ examples: [{ ...example("../escape") }] }));
       const malformed = await app.inject({ method: "GET", url: "/examples" });

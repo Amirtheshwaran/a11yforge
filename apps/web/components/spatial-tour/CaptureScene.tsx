@@ -53,12 +53,12 @@ export function CaptureScene({ model, motion }: { model: TourModel; motion: RefO
   return <div className="tour-css-scene">
     <div ref={object} className="tour-css-object" data-overview={active === 0}>
       {chapter?.imageUrl != null && chapter.imageUrl !== failedUrl ? <div className="tour-css-capture">
-        <img key={chapter.imageUrl} src={chapter.imageUrl} alt="Actual website captured during this check" onError={() => setFailedUrl(chapter.imageUrl)} />
+        <img key={chapter.imageUrl} src={chapter.imageUrl} alt="The page as the browser saw it" onError={() => setFailedUrl(chapter.imageUrl)} />
         {chapter.markers.map(({ box, problemId }, index) => {
           const { left, top, width, height } = toPercentBox(box);
           return <span key={`${problemId}:${index}`} className="tour-css-highlight" aria-hidden="true" style={{ left: `${left}%`, top: `${top}%`, width: `${width}%`, height: `${height}%` }} />;
         })}
-      </div> : <p className="tour-capture-missing">This page capture could not load. The recorded findings remain available below.</p>}
+      </div> : <p className="tour-capture-missing">This picture could not be loaded. Everything is also in the list below.</p>}
       {chapter?.source != null && <pre className="tour-css-source"><code>{chapter.source.path}{"\n\n"}{chapter.source.text}</code></pre>}
     </div>
   </div>;

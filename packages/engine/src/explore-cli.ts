@@ -13,6 +13,7 @@ import { stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { wordsForRule, type ExplorationFinding, type ExplorationRun, type SourceReport } from "@a11yforge/shared";
+import { MissingBrowserError } from "./browser.js";
 import { runExploration } from "./explore/orchestrator.js";
 import { isPrivateTargetsAllowed } from "./explore/target.js";
 import { findInFolder, findInRepository } from "./source/connect.js";
@@ -102,12 +103,14 @@ async function main(): Promise<void> {
   if (allowPrivate) console.warn("Addresses on this computer and network are allowed. Never do this on a public server.");
   const runsDir = resolve(process.env["A11YFORGE_RUNS_DIR"] ?? ".a11yforge/runs");
   const runId = `exp-${Date.now()}-${randomUUID().slice(0, 8)}`;
+  let problem: unknown = null;
   const run = await runExploration({
-    runId, entryUrl: url, policy: { maxPages }, runsDir, allowPrivate,
+    runId, entryUrl: url, policy: { maxPages }, runsDir, allowPrivate, onProblem: (reason) => { problem = reason; },
     emit: ({ step, message }) => { if (!step) console.log(message); },
   });
   if (run.state !== "COMPLETED") {
     console.error(run.error ?? "The scan did not finish.");
+    if (problem !== null && !(problem instanceof MissingBrowserError)) console.error(problem);
     process.exitCode = 1;
     return;
   }

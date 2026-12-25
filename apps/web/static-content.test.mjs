@@ -10,14 +10,12 @@ import { fileURLToPath } from "node:url";
  * Live production routes must never ship hardcoded product values: every
  * finding, count, URL, status, screenshot, diff, and token on a live page
  * comes from the backend. This scan fails on literals that can only be
- * static placeholders. Allowed exceptions (kept narrow on purpose):
- * - input `placeholder="..."` attributes (UX hints, never rendered data),
- * - `components/ui/` (generic shadcn primitives, no product copy).
+ * static placeholders. The only exception are input `placeholder="..."`
+ * attributes (UX hints, never rendered data).
  */
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SCAN_TARGETS = ["app", "components", "lib"];
-const UI_DIR = join(HERE, "components", "ui");
 
 const FORBIDDEN = [
   /example\.com/,
@@ -44,7 +42,6 @@ async function collect(path, out) {
   }
   for (const entry of await readdir(path)) {
     const full = join(path, entry);
-    if (full === UI_DIR) continue;
     if (full.endsWith(".tsx") || full.endsWith(".ts")) {
       const child = await stat(full);
       if (child.isDirectory()) await collect(full, out);

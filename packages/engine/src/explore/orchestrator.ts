@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { chromium, type Browser, type Page } from "playwright";
+import type { Browser, Page } from "playwright";
 import {
   ExplorationPolicySchema,
   ExplorationRunSchema,
@@ -15,6 +15,7 @@ import {
   type ProbeResult,
   type WebTarget,
 } from "@a11yforge/shared";
+import { MissingBrowserError, openBrowser } from "../browser.js";
 import { createTargetGuard, TargetRejectedError, validateTargetUrl } from "./target.js";
 import {
   collectPageSurface,
@@ -63,8 +64,8 @@ export interface RunExplorationOptions {
   allowPrivate?: boolean;
   emit?: (event: Omit<ExplorationEvent, "eventId" | "runId" | "sequence" | "timestamp">) => void;
   signal?: AbortSignal;
-  /** Told why a fix could not be tried, for logs and tests. Visitors see a limitation instead. */
-  onFixError?: (reasons: string[]) => void;
+  /** Gets what went wrong in full, for whoever runs the server. Visitors are told in plain words. */
+  onProblem?: (problem: unknown) => void;
 }
 
 function stageState(
@@ -185,7 +186,7 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
   try {
     emit("opening", "running", `Opening ${validated.hostname} in a real browser.`);
     // Pages that glide to where they scroll would still be moving when a check looks at them.
-    browser = await chromium.launch({ args: ["--disable-smooth-scrolling"] });
+    browser = await openBrowser({ args: ["--disable-smooth-scrolling"] });
     // A service worker could fetch addresses the guard below never sees.
     const context = await browser.newContext({ serviceWorkers: "block", acceptDownloads: false });
     await context.addInitScript(installPageTools);
@@ -382,6 +383,7 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
         pageUrl: finalUrl,
         surface,
         maxTabSteps: policy.maxTabStepsPerPage,
+        limit: (code, message) => { limitations.push({ code, message, pageUrl: finalUrl }); },
         freshPage: async () => {
           await closePracticeTab();
           practiceTab = await openPracticeTab(context, finalUrl, policy.navigationTimeoutMs);
@@ -462,7 +464,7 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
         emit("fixing", "passed", "Finished trying fixes.");
         if (unfinished.length > 0) {
           limitations.push({ code: "fix-error", message: `Not every fix for ${finalUrl} could be tried out, so some problems are listed without one.`, pageUrl: finalUrl });
-          options.onFixError?.(unfinished);
+          for (const reason of unfinished) options.onProblem?.(new Error(`A fix for ${finalUrl} could not be tried: ${reason}`));
         }
       }
       pageFixes.push({ pageUrl: finalUrl, ...total });
@@ -479,7 +481,8 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
       emit("done", "skipped", "Test cancelled.");
       return await finish("CANCELLED", target);
     }
-    const message = error instanceof Error ? error.message : "Exploration failed unexpectedly.";
+    options.onProblem?.(error);
+    const message = error instanceof MissingBrowserError ? error.message : "The scan broke off because of an error in A11yForge or in its browser. Please try again.";
     emit("done", "failed", message);
     return await finish("FAILED", target, message);
   } finally {

@@ -61,7 +61,7 @@ export function hostOf(url: string): string {
   }
 }
 
-export const siteNameOf = (run: Pick<ExplorationRun, "runId" | "target">): string => (isExample(run) ? "Example: a small test shop" : hostOf(run.target.entryUrl));
+export const siteNameOf = (run: Pick<ExplorationRun, "runId" | "target">): string => (isExample(run) ? "Example: our practice shop" : hostOf(run.target.entryUrl));
 
 export const TOPIC_NAMES: Record<Topic, string> = {
   keyboard: "Keyboard",
@@ -191,6 +191,23 @@ export function placesOf({ affected, pages }: Problem): string {
   return pages.length < 2 ? places : `${places} on ${pages.length} pages: ${pages.map((page) => `${pageNameOf(page.url)} (${page.affected})`).join(", ")}`;
 }
 
+export interface Showcase {
+  problem: Problem;
+  changes: Change[];
+  /** What a screen reader says before and after, or else pictures of both. */
+  heard: FixEdit["heard"];
+  pictures: { before: string; after: string } | null;
+}
+
+/** For the home page: a problem whose fix anybody can hear, and one whose fix anybody can see. */
+export function showcasesOf(problems: Problem[]): Showcase[] {
+  const solved = problems.flatMap(({ fix, ...problem }) => (problem.status === "fixed" && fix !== null && fix.changes.length > 0 && fix.changes.length < 3 && fix.changes.every(({ words }) => words?.guessed !== true)
+    ? [{ problem: { ...problem, fix }, changes: fix.changes }] : []));
+  const heard = solved.flatMap((each) => each.changes.flatMap((change) => (change.heard === null ? [] : [{ ...each, heard: change.heard, pictures: null }])));
+  const seen = solved.flatMap((each) => each.problem.findings.flatMap(({ fix }) => (fix?.images == null ? [] : [{ ...each, heard: null, pictures: fix.images }])));
+  return [...heard.slice(0, 1), ...seen.slice(0, 1)];
+}
+
 /** Capturing a page or recording an inconclusive probe is not a completed check. */
 export function hasCompletedChecks(run: Pick<ExplorationRun, "probeResults">): boolean {
   return run.probeResults.some(({ status }) => status === "passed" || status === "failed");
@@ -235,6 +252,7 @@ const SEVERAL_PAGES: Record<string, (count: number) => string> = {
   "navigation-failed": (count) => `${count} pages could not be loaded. They may be down, or may not let automated browsers in.`,
   "redirect-blocked": (count) => `${count} pages led somewhere this scanner is not allowed to go.`,
   "capture-failed": (count) => `No picture could be taken of ${count} pages. The other checks ran as usual.`,
+  "undecided-color-contrast": (count) => `The contrast of some text could not be measured on ${count} pages, because there is more than a plain color behind it. Look at it yourself.`,
   "fix-error": (count) => `Not every fix could be tried out on ${count} pages, so some problems are listed without one.`,
 };
 

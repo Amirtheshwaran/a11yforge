@@ -1,14 +1,10 @@
-# A11yForge production image: one public port serves the web app, and the web
-# app proxies /backend/* to the API on a private loopback port.
+# A11yForge in one container. One public port serves the website, which passes
+# /backend/* on to the API inside.
 #
-# The committed recorded-demo bundle (demo/accepted-run) ships inside the
-# image, so the app is useful with zero credentials. Live repairs need only
-# runtime env (never baked in):
-#   MODEL_API_KEY — Meta model key for live fixture repairs. Leave it unset on
-#   an unauthenticated public host; POST /runs then answers 503.
-# Runtime knobs:
-#   PORT — public web port (default 3000; platforms usually inject it).
-#   A11YFORGE_VERSION — release label reported by GET /health.
+# It works without any settings. A new AI repair needs the key of a model, which
+# is given when the container starts and is never built in: MODEL_API_KEY, and
+# A11YFORGE_RUN_PASSCODE with it on a public server. PORT changes the public
+# port, which is 3000 otherwise. .env.example explains all the settings.
 
 FROM node:22-bookworm
 
@@ -17,7 +13,6 @@ ENV PNPM_HOME=/pnpm-store \
     NEXT_PUBLIC_API_URL=/backend \
     A11YFORGE_API_PROXY_TARGET=http://127.0.0.1:3001 \
     NEXT_TELEMETRY_DISABLED=1 \
-    A11YFORGE_VERSION=0.8.0 \
     A11YFORGE_DATA_DIR=/data/a11yforge \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 
@@ -36,14 +31,13 @@ COPY packages/shared/package.json packages/shared/package.json
 COPY fixtures/broken-shop/package.json fixtures/broken-shop/package.json
 RUN pnpm install --frozen-lockfile
 
-# Build everything, then the browser the explorer and verifier use.
+# Build everything, then get the browser that the checks run in.
 COPY . .
 RUN pnpm build
 RUN pnpm --filter @a11yforge/engine exec playwright install --with-deps chromium
 
-# Writable runtime root for live-run artifacts and source workspaces. The image
-# runs as the base image's `node` user (uid 1000), the uid container platforms
-# commonly force. The committed demo/accepted-run bundle stays read-only.
+# Everything that is written at runtime goes into /data/a11yforge. The image runs
+# as the `node` user (uid 1000), which is what container platforms commonly force.
 RUN mkdir -p /data/a11yforge && chown -R node:node /app /data/a11yforge /ms-playwright
 
 USER node

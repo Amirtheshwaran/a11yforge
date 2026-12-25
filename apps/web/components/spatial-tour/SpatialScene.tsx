@@ -6,8 +6,7 @@ import { Line, RoundedBox } from "@react-three/drei";
 import * as THREE from "three";
 import type { TourChapter, TourMarker, TourModel } from "../../lib/tour-model";
 import { tourSegment } from "../../lib/tour-model";
-import { boundsOf } from "../../lib/overlay";
-import { highlightToPlane } from "../../lib/scene-model";
+import { boundsOf, highlightToPlane } from "../../lib/overlay";
 import { fitCaptureDistance, followProgress } from "../../lib/tour-motion";
 
 export interface TourMotion {
@@ -26,17 +25,26 @@ class SceneBoundary extends Component<{ children: ReactNode; onFail: () => void 
   render(): ReactNode { return this.state.failed ? null : this.props.children; }
 }
 
+/** As many as can be read on the pane. */
+const CODE_LINES = 38;
+
+/** The code as a picture, as large as it fits. */
 function codeTexture(path: string, text: string): THREE.CanvasTexture {
   const canvas = document.createElement("canvas"); canvas.width = 1400; canvas.height = 1200;
   const ctx = canvas.getContext("2d");
   if (ctx === null) throw new Error("Code canvas unavailable");
+  const all = text.split("\n");
+  const lines = all.length <= CODE_LINES ? all : [...all.slice(0, CODE_LINES - 1), `… and ${all.length - CODE_LINES + 1} more lines`];
   ctx.fillStyle = "#18181b"; ctx.fillRect(0, 0, 1400, 1200);
-  ctx.fillStyle = "#b7b3a8"; ctx.font = "24px monospace"; ctx.fillText(path, 52, 62);
-  ctx.fillStyle = "#333337"; ctx.fillRect(0, 96, 1400, 2);
-  ctx.font = "21px monospace";
-  text.split("\n").slice(0, 38).forEach((line, index) => {
+  ctx.fillStyle = "#b7b3a8"; ctx.font = "26px monospace"; ctx.fillText(path, 44, 60);
+  ctx.fillStyle = "#333337"; ctx.fillRect(0, 94, 1400, 2);
+  ctx.font = "100px monospace";
+  const widest = Math.max(1, ...lines.map((line) => ctx.measureText(line).width / 100));
+  const size = Math.min(34, Math.max(20, Math.min(1320 / widest, 1060 / lines.length / 1.28)));
+  ctx.font = `${size}px monospace`;
+  lines.forEach((line, index) => {
     ctx.fillStyle = line.startsWith("+") ? "#a6cf9c" : line.startsWith("-") ? "#f0a29b" : "#c7c7c3";
-    ctx.fillText(line.slice(0, 100), 44, 143 + index * 26);
+    ctx.fillText(line, 44, 110 + (index + 1) * size * 1.28);
   });
   const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace; return texture;
 }
@@ -342,7 +350,7 @@ function SceneContent(props: Props): React.JSX.Element {
     }).catch(() => { window.clearTimeout(timeout); if (live) props.onFail(); });
     return () => { live = false; window.clearTimeout(timeout); for (const texture of loaded) texture.dispose(); };
   }, [props.model, props.onReady, props.onFail]);
-  if (textures === null) return <div className="tour-loading" role="status">Preparing the recorded website…</div>;
+  if (textures === null) return <div className="tour-loading" role="status">Loading the pictures…</div>;
   return <Canvas frameloop="demand" dpr={[1, window.matchMedia("(max-width: 999px)").matches ? 1.25 : 1.5]} camera={{ position: [0, 0, 16], fov: 40, near: 0.1, far: 150 }}
       gl={{ antialias: true, alpha: false, powerPreference: "default" }}>
       <RendererHealth textures={textures} codes={codes} onReady={props.onReady} onFail={props.onFail} />

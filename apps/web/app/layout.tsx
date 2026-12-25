@@ -1,11 +1,11 @@
 import type { Metadata, Viewport } from "next";
 import Link from "next/link";
-import { ForgeNav } from "@/components/forge-nav";
+import { ForgeNav } from "../components/forge-nav";
 import "./globals.css";
-import "./spatial.css";
 import "./tour.css";
 import "./scan.css";
 import "./home.css";
+import "./repair.css";
 
 export const metadata: Metadata = {
   title: "A11yForge: find accessibility problems, and fixes that work",

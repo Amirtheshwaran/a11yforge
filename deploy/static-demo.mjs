@@ -3,12 +3,12 @@
  *
  *   pnpm build && pnpm demo:site
  *
- * It plays the recorded repair and nothing else. The run is read through the
- * real API and saved as plain files, so the page shows the same data a server
- * would send.
+ * It has the finished check of the practice shop and the recorded repair, but no
+ * server, so it cannot check a site. What a server would answer is asked from
+ * the real one and saved as plain files, so both show the same.
  */
 import { spawnSync } from "node:child_process";
-import { cp, mkdir, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { appendFile, cp, mkdir, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,15 +18,14 @@ const web = join(root, "apps/web");
 const out = join(web, "out");
 const basePath = process.env["DEMO_BASE_PATH"] ?? "/a11yforge";
 
-// Build from a copy, because a static export cannot contain the pages that need the API.
+// Built from a copy, because this one has to know every address in advance.
 const copy = join(root, "apps/web-static");
 const skipped = new Set(["node_modules", ".next", "out"]);
-const needApi = ["app/explore"];
 
 await rm(copy, { recursive: true, force: true });
 try {
   await cp(web, copy, { recursive: true, filter: (path) => !skipped.has(basename(path)) });
-  for (const page of needApi) await rm(join(copy, page), { recursive: true });
+  await appendFile(join(copy, "app/explore/[runId]/page.tsx"), "\nexport const generateStaticParams = () => [{ runId: \"example\" }];\n");
   await symlink(join(web, "node_modules"), join(copy, "node_modules"), "junction");
   const build = spawnSync(process.execPath, [join(copy, "node_modules/next/dist/bin/next"), "build"], {
     cwd: copy,
@@ -45,7 +44,7 @@ try {
   await rm(copy, { recursive: true, force: true });
 }
 
-// With an empty data folder the API falls back to the run committed in demo/.
+// With an empty data folder the API only has what ships in demo/.
 const emptyData = await mkdtemp(join(tmpdir(), "a11yforge-demo-"));
 process.env["A11YFORGE_DATA_DIR"] = emptyData;
 const { buildServer } = await import("../apps/api/dist/index.js");
@@ -63,15 +62,21 @@ async function save(path, content) {
   await writeFile(file, content);
 }
 
-const runs = await read("/runs");
-await save("runs.json", runs.body);
-for (const id of ["demo", ...runs.json().runs.map((run) => run.runId)]) {
-  const run = await read(`/runs/${id}`);
-  await save(`runs/${id}.json`, run.body);
-  for (const path of new Set(run.body.match(/\/runs\/[^/"]+\/artifacts\/[^"]+/g))) {
-    await save(decodeURIComponent(path), (await read(path)).rawPayload);
-  }
+const copyPicture = async (path) => save(path, (await read(`/${path}`)).rawPayload);
+
+const repair = await read("/runs/demo");
+const { id, startedAt, state, before, tries } = repair.json();
+await save("runs.json", JSON.stringify({ runs: [{ id, startedAt, state }] }));
+for (const name of ["demo", id]) await save(`runs/${name}.json`, repair.body);
+for (const walk of [before, ...tries.map((own) => own.walk)]) {
+  if (walk?.picture != null) await copyPicture(`runs/${id}/artifacts/${walk.picture.file}`);
 }
+
+const scan = await read("/explorations/example");
+const { screenshots, findings } = scan.json();
+await save("explorations/example.json", scan.body);
+await save("explorations/example/source.json", (await read("/explorations/example/source")).body);
+for (const name of [...screenshots, ...findings.flatMap(({ fix }) => Object.values(fix?.images ?? {}))]) await copyPicture(`explorations/example/screenshots/${name}`);
 
 await api.close();
 await rm(emptyData, { recursive: true, force: true });

@@ -1,21 +1,12 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildServer } from "./index.js";
-import {
-  findBundledDir,
-  resolveDataDir,
-  resolveLiveRunsDir,
-  resolveRunsDirWithSource,
-} from "./runs.js";
+import { buildServer, loadSettings } from "./index.js";
+import { bundledDir, dataDir, runsDir } from "./folders.js";
 
-/**
- * Phase 7 deployment tests: runtime data-directory behavior, recorded-demo
- * fallback, safe health payload, and missing-key live-run handling.
- * No model calls, no fixture servers, no browsers.
- */
+/** Where files are kept, and what the server says about itself. */
 
 const SAVED_ENV: Record<string, string | undefined> = {};
 
@@ -30,45 +21,32 @@ function restoreEnv(): void {
   }
 }
 
-describe("runtime directories", () => {
+describe("folders", () => {
   before(() => saveEnv("A11YFORGE_DATA_DIR", "A11YFORGE_RUNS_DIR"));
   after(() => restoreEnv());
 
-  it("honors A11YFORGE_RUNS_DIR over A11YFORGE_DATA_DIR for live writes", () => {
+  it("uses A11YFORGE_RUNS_DIR for scans and repairs, whatever A11YFORGE_DATA_DIR says", () => {
     process.env["A11YFORGE_DATA_DIR"] = join(tmpdir(), "data-dir-test");
     process.env["A11YFORGE_RUNS_DIR"] = join(tmpdir(), "runs-override-test");
-    assert.equal(resolveDataDir(), join(tmpdir(), "data-dir-test"));
-    assert.equal(resolveLiveRunsDir(), join(tmpdir(), "runs-override-test"));
+    assert.equal(dataDir(), join(tmpdir(), "data-dir-test"));
+    assert.equal(runsDir(), join(tmpdir(), "runs-override-test"));
   });
 
-  it("derives live runs from the data dir when no override is set", () => {
+  it("keeps scans and repairs in the data folder otherwise", () => {
     delete process.env["A11YFORGE_RUNS_DIR"];
     process.env["A11YFORGE_DATA_DIR"] = join(tmpdir(), "data-dir-test");
     assert.equal(
-      resolveLiveRunsDir(),
+      runsDir(),
       join(tmpdir(), "data-dir-test", ".a11yforge", "runs"),
     );
   });
 
-  it("finds the committed recorded-demo bundle from the package tree", () => {
-    assert.ok(findBundledDir("accepted-run") !== null);
-  });
-
-  it("falls back to the bundled demo when the local runs dir is empty", async () => {
-    const empty = await mkdtemp(join(tmpdir(), "api-empty-runs-"));
-    try {
-      delete process.env["A11YFORGE_DATA_DIR"];
-      process.env["A11YFORGE_RUNS_DIR"] = empty;
-      const { dir, source } = resolveRunsDirWithSource();
-      assert.equal(source, "bundled-recorded");
-      assert.equal(dir, findBundledDir("accepted-run"));
-    } finally {
-      await rm(empty, { recursive: true, force: true });
-    }
+  it("finds what ships with the app", () => {
+    for (const name of ["accepted-run", "scans"] as const) assert.ok(bundledDir(name) !== null);
   });
 });
 
-describe("deployment health and degraded modes", () => {
+describe("GET /health", () => {
   let emptyRuns = "";
   const savedKey = process.env["MODEL_API_KEY"];
   const savedRunsDir = process.env["A11YFORGE_RUNS_DIR"];
@@ -88,20 +66,20 @@ describe("deployment health and degraded modes", () => {
     await rm(emptyRuns, { recursive: true, force: true });
   });
 
-  it("serves a safe health payload with no key and no local runs", async () => {
+  it("says what works on this server, and nothing private", async () => {
     delete process.env["MODEL_API_KEY"];
     delete process.env["A11YFORGE_DATA_DIR"];
+    delete process.env["A11YFORGE_VERSION"];
     process.env["A11YFORGE_RUNS_DIR"] = emptyRuns;
-    const app = buildServer();
+    const app = buildServer({ logger: false });
     try {
       const res = await app.inject({ method: "GET", url: "/health" });
       assert.equal(res.statusCode, 200);
       const body = res.json() as Record<string, unknown>;
       assert.equal(body["status"], "ok");
       assert.equal(body["service"], "a11yforge-api");
-      assert.equal(typeof body["version"], "string");
+      assert.equal(body["version"], null, "nobody said which version this is");
       assert.equal(body["modelConfigured"], false);
-      assert.equal(body["demoMode"], "bundled-recorded");
       assert.equal(typeof body["dataDirWritable"], "boolean");
       const serialized = JSON.stringify(body);
       assert.match(serialized, /"status":"ok"/);
@@ -110,76 +88,22 @@ describe("deployment health and degraded modes", () => {
       await app.close();
     }
   });
+});
 
-  it("serves the recorded ACCEPTED demo with no key and no local runs", async () => {
-    delete process.env["MODEL_API_KEY"];
-    process.env["A11YFORGE_RUNS_DIR"] = emptyRuns;
-    const app = buildServer();
+describe("settings", () => {
+  it("are read from the file even when some are set already, and those stay as they are", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "api-settings-"));
+    const names = ["MODEL_API_KEY", "A11YFORGE_RUN_PASSCODE"] as const;
+    const saved = names.map((name) => process.env[name]);
     try {
-      const res = await app.inject({ method: "GET", url: "/runs/demo" });
-      assert.equal(res.statusCode, 200);
-      const body = res.json() as { finalStatus: string; runId: string };
-      assert.equal(body.finalStatus, "ACCEPTED");
-      assert.doesNotMatch(JSON.stringify(body), /\/home\/|\/Users\//);
+      await writeFile(join(folder, ".env"), "MODEL_API_KEY=from-the-file\nA11YFORGE_RUN_PASSCODE=from-the-file\n");
+      process.env["MODEL_API_KEY"] = "from-the-shell";
+      delete process.env["A11YFORGE_RUN_PASSCODE"];
+      loadSettings([join(folder, "nothing-here"), folder]);
+      assert.deepEqual(names.map((name) => process.env[name]), ["from-the-shell", "from-the-file"]);
     } finally {
-      await app.close();
-    }
-  });
-
-  it("refuses live starts without MODEL_API_KEY instead of crashing", async () => {
-    delete process.env["MODEL_API_KEY"];
-    process.env["A11YFORGE_RUNS_DIR"] = emptyRuns;
-    const app = buildServer();
-    try {
-      const res = await app.inject({ method: "POST", url: "/runs" });
-      assert.equal(res.statusCode, 503);
-      assert.match(res.json().error as string, /not configured/);
-    } finally {
-      await app.close();
-    }
-  });
-
-  it("keeps the recorded demo and its artifacts available alongside scan-only and incomplete runs", async () => {
-    process.env["A11YFORGE_RUNS_DIR"] = emptyRuns;
-    await mkdir(join(emptyRuns, "exp-scan-only"), { recursive: true });
-    await writeFile(join(emptyRuns, "exp-scan-only", "exploration.json"), "{}");
-    await mkdir(join(emptyRuns, "incomplete-repair"), { recursive: true });
-    await writeFile(join(emptyRuns, "incomplete-repair", "scenario.json"), "{}");
-    const app = buildServer();
-    try {
-      const res = await app.inject({ method: "GET", url: "/runs/demo" });
-      assert.equal(res.statusCode, 200);
-      const body = res.json() as { finalStatus: string; runId: string };
-      assert.equal(body.finalStatus, "ACCEPTED");
-      const listed = await app.inject({ method: "GET", url: "/runs" });
-      assert.ok((listed.json() as { runs: { runId: string }[] }).runs.some((run) => run.runId === body.runId));
-      for (const path of [
-        `/runs/${body.runId}`,
-        `/runs/${body.runId}/artifacts/focus-escaped.png`,
-        `/runs/${body.runId}/artifacts/repair-diff.patch`,
-      ]) {
-        assert.equal((await app.inject({ method: "GET", url: path })).statusCode, 200);
-      }
-    } finally {
-      await app.close();
-    }
-  });
-
-  it("rejects traversal and unknown artifacts without leaking paths", async () => {
-    process.env["A11YFORGE_RUNS_DIR"] = emptyRuns;
-    const app = buildServer();
-    try {
-      for (const url of [
-        "/runs/..%2Fsecret/artifacts/scenario.json",
-        "/runs/demo/artifacts/.env",
-        "/runs/demo/artifacts/manifest.json",
-      ]) {
-        const res = await app.inject({ method: "GET", url });
-        assert.equal(res.statusCode, 404);
-        assert.doesNotMatch(res.body, /\/home\/|\/app\//);
-      }
-    } finally {
-      await app.close();
+      names.forEach((name, index) => { const value = saved[index]; if (value === undefined) delete process.env[name]; else process.env[name] = value; });
+      await rm(folder, { recursive: true, force: true });
     }
   });
 });

@@ -1,17 +1,4 @@
-import type { ElementHighlight, ExplorationFinding, ExplorationRun } from "@a11yforge/shared";
-
-/** Only captures registered to a selected finding or its page belong in source inspection. */
-export function sourceEvidenceOf(run: ExplorationRun | null, findingId: string): {
-  finding: ExplorationFinding | null; screenshot: string | null; highlight: ElementHighlight | null;
-} {
-  const finding = run?.findings.find((item) => item.findingId === findingId) ?? null;
-  if (run === null || finding === null) return { finding: null, screenshot: null, highlight: null };
-  const known = new Set(run.screenshots);
-  const measured = finding.highlights.find((box) => known.has(box.screenshot) && isDrawableHighlight(box)) ?? null;
-  const screenshot = measured?.screenshot ?? finding.screenshots.find((name) => known.has(name))
-    ?? run.pageCaptures?.find((capture) => capture.pageUrl === finding.pageUrl && known.has(capture.screenshot))?.screenshot ?? null;
-  return { finding, screenshot, highlight: measured };
-}
+import type { ElementHighlight } from "@a11yforge/shared";
 
 /**
  * Overlay geometry helpers (single owner for highlight positioning).
@@ -63,11 +50,6 @@ export function isDrawableHighlight(
   return true;
 }
 
-/** Drawable subset of a finding's highlights (invalid boxes excluded). */
-export function drawableHighlights(highlights: ElementHighlight[]): ElementHighlight[] {
-  return highlights.filter(isDrawableHighlight);
-}
-
 /** The smallest box around all of these, which come from one picture. */
 export function boundsOf<T extends Pick<ElementHighlight, "x" | "y" | "width" | "height">>(boxes: T[]): T | null {
   const [first] = boxes;
@@ -91,12 +73,13 @@ export function poseFor(boxes: Pick<ElementHighlight, "x" | "y" | "width" | "hei
   return { x: toMiddle(left, width), y: toMiddle(top, height), scale };
 }
 
-/** Clip-path cutout for dimming everything except the active box. */
-export function dimCutoutClip(active: PercentBox): string {
-  const x2 = active.left + active.width;
-  const y2 = active.top + active.height;
-  return (
-    `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ` +
-    `${active.left}% ${active.top}%, ${active.left}% ${y2}%, ${x2}% ${y2}%, ${x2}% ${active.top}%, ${active.left}% ${active.top}%)`
-  );
+/**
+ * Where a box is on the page in the 3D view, which is `plane.width` wide, has its
+ * middle at 0 and grows upwards. The rect starts at its lower left corner.
+ */
+export function highlightToPlane(box: Pick<ElementHighlight, "x" | "y" | "width" | "height" | "viewportWidth" | "viewportHeight">, plane: { width: number; height: number }): { center: { x: number; y: number }; rect: { x: number; y: number; width: number; height: number } } {
+  const { left, top, width: percentWidth, height: percentHeight } = toPercentBox(box);
+  const [width, height] = [percentWidth / 100 * plane.width, percentHeight / 100 * plane.height];
+  const [x, y] = [(left / 100 - 0.5) * plane.width, (0.5 - top / 100) * plane.height - height];
+  return { center: { x: x + width / 2, y: y + height / 2 }, rect: { x, y, width, height } };
 }

@@ -108,7 +108,7 @@ ins.code-line mark { background: #a1c5a73d; }
 .fix .change-note { margin: 12px 0 0; color: var(--ink-dim); font-size: 14px; }
 .fix .change-note[data-check="true"] { padding-left: 14px; border-left: 2px solid var(--amber); color: var(--ink); }
 .heard { margin-top: 14px; padding: 16px 18px 18px; border: 1px solid var(--line-soft); border-radius: 8px; background: var(--bg-raised); }
-.fix .heard-title { margin: 0 0 10px; color: var(--ink-dim); font-size: 13px; }
+.heard .heard-title { margin: 0 0 10px; color: var(--ink-dim); font-size: 13px; }
 .heard dl { display: grid; gap: 4px; margin: 0 0 14px; }
 .heard dl > div { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 12px; padding: 6px 10px; margin: 0 -10px; border-radius: 5px; font-size: 16px; line-height: 1.5; }
 .heard dl > div[data-speaking="true"] { background: var(--bg-hover); }

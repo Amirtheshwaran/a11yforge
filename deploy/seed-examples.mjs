@@ -2,7 +2,7 @@
 // Scans the home page of each site in deploy/example-sites.json through a running
 // A11yForge API and writes the example gallery manifest the API serves at GET /examples.
 //
-//   node deploy/seed-examples.mjs <api-base> <data-dir> [sites.json]
+//   pnpm build && node deploy/seed-examples.mjs <api-base> <data-dir> [sites.json]
 //
 // Point it at an API instance that writes to the same data directory as the public
 // server, so the public server can read each finished scan from disk. Every listed
@@ -14,6 +14,8 @@
 
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { ExplorationRunSchema } from "../packages/shared/dist/index.js";
+import { hasCompletedChecks, problemsOf } from "../apps/web/lib/problems.ts";
 
 const [apiArg, dataDir, sitesFile = "deploy/example-sites.json"] = process.argv.slice(2);
 if (apiArg === undefined || dataDir === undefined) {
@@ -48,20 +50,20 @@ function exclusionReason(run) {
   if (blocking !== undefined) return `${blocking.code}: ${blocking.message}`;
   const title = run.pageCaptures?.[0]?.title ?? run.surfaces?.[0]?.title ?? "";
   if (BOT_WALL.test(title)) return `bot check page: "${title}"`;
-  if (run.probeResults.length === 0) return "no checks completed";
+  if (!hasCompletedChecks(run)) return "no checks completed";
   return null;
 }
 
-/** Counts as the results page shows them: confirmed failures plus automated findings. */
+/** Counts like the results page, where advice that WCAG does not require is no problem. */
 function summarize(site, run) {
-  const problems = run.findings.filter((finding) => finding.category === "confirmed-failure" || finding.category === "automated-finding");
+  const problems = problemsOf(run).filter(({ goodPractice }) => !goodPractice);
   return {
     runId: run.runId,
     name: site.name,
     url: site.url,
     scannedAt: run.finishedAt ?? run.startedAt,
     problems: problems.length,
-    attentionFirst: problems.filter((finding) => finding.severity === "critical").length,
+    fixed: problems.filter(({ status }) => status === "fixed").length,
   };
 }
 
@@ -80,7 +82,7 @@ async function scan(site) {
   }
   const deadline = Date.now() + SCAN_TIMEOUT_MS;
   while (Date.now() < deadline) {
-    await sleep(3_000);
+    await sleep(1_500);
     const run = await (await fetch(`${api}/explorations/${encodeURIComponent(started.runId)}`)).json();
     if (run.state !== "RUNNING" && Array.isArray(run.findings)) return { run };
     if (run.state === "FAILED" || run.state === "CANCELLED") return { error: `scan ${run.state.toLowerCase()}` };
@@ -112,7 +114,7 @@ async function worker() {
     if (reason === null) {
       const entry = summarize(site, result.run);
       await record(() => manifest.examples.push(entry));
-      console.log(`OK    ${site.name}: ${entry.problems} problems (${entry.attentionFirst} need attention first)`);
+      console.log(`OK    ${site.name}: ${entry.problems} problems (${entry.fixed} with a fix that works)`);
     } else {
       await record(() => skipped.push({ name: site.name, url: site.url, reason: reason.slice(0, 300), runId: result.run?.runId ?? null }));
       console.log(`SKIP  ${site.name}: ${reason.slice(0, 160)}`);
@@ -128,7 +130,7 @@ await saving;
 const runsDir = join(dataDir, ".a11yforge", "runs");
 const checked = [];
 for (const example of manifest.examples) {
-  const run = await readJson(join(runsDir, example.runId, "exploration.json"), null);
+  const run = ExplorationRunSchema.safeParse(await readJson(join(runsDir, example.runId, "exploration.json"), null)).data ?? null;
   const site = sites.find((candidate) => candidate.url === example.url) ?? example;
   if (run !== null && run.runId === example.runId && exclusionReason(run) === null) checked.push(summarize(site, run));
   else console.log(`DROP  ${example.name}: saved evidence missing or no longer valid`);

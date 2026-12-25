@@ -28,6 +28,24 @@
 .site-problem { margin: 12px 0 0; font-size: 15px; line-height: 1.6; }
 .site-problem[role="alert"] { color: var(--red); }
 
+.home-example { padding: 88px 0 104px; border-top: 1px solid var(--line-soft); }
+.home-example h2 { margin: 0; font: 400 clamp(32px, 3.4vw, 50px)/1.1 var(--serif); letter-spacing: -.035em; }
+.home-example header p { margin: 16px 0 0; color: var(--ink-dim); font-size: 16px; line-height: 1.7; }
+.home-example article { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: 72px; padding: 56px 0 64px; border-bottom: 1px solid var(--line-soft); }
+.home-example h3 { margin: 0; font: 400 27px/1.25 var(--serif); letter-spacing: -.02em; }
+.home-example h3 + p { margin: 12px 0 0; max-width: 56ch; color: var(--ink-dim); font-size: 16px; line-height: 1.7; }
+.home-example h4 { margin: 32px 0 12px; font: 500 15px/1.5 var(--sans); }
+.home-example .code-block + .code-block { margin-top: 12px; }
+.home-example .heard { margin: 0; padding: 24px 28px 28px; }
+.home-example .heard dl { margin-bottom: 20px; }
+.home-example .heard dl > div { font-size: 21px; }
+.home-example .heard dt { line-height: 31px; }
+.home-example > p { margin: 36px 0 0; }
+.home-example-proof { grid-column: 2; grid-row: 1 / span 2; display: grid; align-content: start; gap: 22px; }
+.home-example-proof figure { margin: 0; }
+.home-example-proof img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; }
+.home-example-proof figcaption { margin-top: 9px; color: var(--ink-dim); font-size: 14px; }
+
 .site-check-section { max-width: 1240px; margin: 0 auto; padding: 90px 4%; scroll-margin-top: 58px; }
 .site-check-section h2, .example-scans h2 { margin: 0; font: 400 clamp(32px, 3.4vw, 50px)/1.1 var(--serif); letter-spacing: -.035em; }
 .site-check-section > p { margin: 16px 0 0; max-width: 56ch; color: var(--ink-dim); font-size: 16px; line-height: 1.7; }
@@ -51,6 +69,9 @@
   .home { padding: 0 5%; }
   .home-intro { grid-template-columns: minmax(0, 1fr); gap: 48px; min-height: 0; padding: 48px 0 56px; }
   .home-lead { font-size: 17px; }
+  .home-example { padding: 56px 0 72px; }
+  .home-example article { display: block; padding: 40px 0 48px; }
+  .home-example-proof { margin-top: 28px; }
 }
 @media (max-width: 559px) {
   .site-field { flex-direction: column; }

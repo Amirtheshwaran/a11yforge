@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ExampleFix } from "../components/example-fix";
 import { ExampleScans } from "../components/example-scans";
 import { SiteCheckForm } from "../components/site-check";
 import { RUN_LOCALLY_URL, STATIC_DEMO } from "../lib/site";
@@ -27,6 +28,7 @@ export default function Home(): React.JSX.Element {
         {STEPS.map(([title, text], index) => <li key={title}><span aria-hidden="true">{index + 1}</span><div><h2>{title}</h2><p>{text}</p></div></li>)}
       </ol>
     </section>
+    <ExampleFix />
     <ExampleScans />
   </main>;
 }

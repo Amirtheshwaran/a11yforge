@@ -2,24 +2,21 @@ import {
   ExampleScanListSchema,
   ExplorationEventSchema,
   ExplorationRunSchema,
-  LiveRunEventSchema,
-  LiveRunStatusSchema,
-  RunViewModelSchema,
+  RepairListSchema,
+  RepairRecordSchema,
   SourceStateSchema,
   type ApiHealth,
   type ExampleScan,
   type ExampleScanList,
   type ExplorationEvent,
   type ExplorationRun,
-  type LiveRunEvent,
-  type LiveRunStatus,
-  type RunSummary,
-  type RunViewModel,
+  type RepairRecord,
+  type RepairSummary,
   type SourceState,
 } from "@a11yforge/shared";
 import { STATIC_DEMO } from "./site";
 
-export type { ApiHealth, ExampleScan, ExampleScanList, ExplorationEvent, ExplorationRun, LiveRunEvent, LiveRunStatus, RunSummary, RunViewModel };
+export type { ApiHealth, ExampleScan, ExampleScanList, ExplorationEvent, ExplorationRun };
 
 export function apiBase(): string {
   const fromEnv = process.env["NEXT_PUBLIC_API_URL"];
@@ -31,7 +28,7 @@ export function apiBase(): string {
 export class ApiError extends Error {
   readonly status: number;
   constructor(status: number, detail: string) {
-    super(`${status} ${detail}`);
+    super(detail);
     this.status = status;
   }
 }
@@ -70,122 +67,32 @@ export async function fetchHealth(): Promise<ApiHealth | null> {
   }
 }
 
-export async function fetchRuns(): Promise<RunSummary[]> {
-  const body = (await getJson("/runs")) as { runs: RunSummary[] };
-  if (!Array.isArray(body.runs)) throw new Error("malformed /runs response");
-  return body.runs;
+// ---------------------------------------------------------------------------
+// AI repairs of the practice shop
+// ---------------------------------------------------------------------------
+
+/** The latest one first. */
+export async function fetchRepairs(): Promise<RepairSummary[]> {
+  return RepairListSchema.parse(await getJson("/runs")).runs;
 }
 
-export async function fetchRun(runId: string): Promise<RunViewModel> {
-  if (runId === "demo") {
-    return RunViewModelSchema.parse(await getJson("/runs/demo"));
-  }
-  return RunViewModelSchema.parse(
-    await getJson(`/runs/${encodeURIComponent(runId)}`),
-  );
+/** "demo" is the recorded one. */
+export async function fetchRepair(id: string): Promise<RepairRecord> {
+  return RepairRecordSchema.parse(await getJson(`/runs/${encodeURIComponent(id)}`));
 }
 
-export async function fetchArtifactText(url: string): Promise<string> {
-  const res = await fetch(`${apiBase()}${url}`, { cache: "no-store" });
-  if (!res.ok) throw new Error(`artifact unavailable (${res.status})`);
-  return res.text();
-}
+export const repairPictureSrc = (id: string, file: string): string => `${apiBase()}/runs/${encodeURIComponent(id)}/artifacts/${encodeURIComponent(file)}`;
 
-/** Absolute API URL for an opaque artifact path (img tags need this). */
-export function artifactSrc(url: string): string {
-  return `${apiBase()}${url}`;
-}
-
-/**
- * Download a run artifact (e.g. a repair patch) via the real artifact
- * endpoint. Uses a blob + object URL so the file downloads with a real
- * filename even cross-origin (the `download` attribute alone is ignored
- * across origins). Throws on non-2xx so callers can render the failure.
- */
-export async function downloadArtifact(url: string, filename: string): Promise<void> {
-  const res = await fetch(`${apiBase()}${url}`, { cache: "no-store" });
-  if (!res.ok) throw new Error(`artifact unavailable (${res.status})`);
-  const blob = await res.blob();
-  const objectUrl = URL.createObjectURL(blob);
-  try {
-    const anchor = document.createElement("a");
-    anchor.href = objectUrl;
-    anchor.download = filename;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-  } finally {
-    // Revoke on the next tick so the download has started.
-    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-  }
-}
-
-export interface StartRunResult {
-  runId: string;
-  alreadyRunning: boolean;
-}
-
-/**
- * Start one autonomous repair run. 409 means a run is already active.
- * `passcode` is sent only when the server requires one (see `/health`).
- */
-export async function startRun(passcode?: string): Promise<StartRunResult> {
-  const res = await fetch(`${apiBase()}/runs`, {
-    method: "POST",
-    ...(passcode !== undefined && passcode !== ""
-      ? { headers: { "x-a11yforge-passcode": passcode } }
-      : {}),
-  });
-  const body = (await res.json().catch(() => ({}))) as {
-    runId?: string;
-    error?: string;
-  };
-  if (res.status === 202 && typeof body.runId === "string") {
-    return { runId: body.runId, alreadyRunning: false };
-  }
-  if (res.status === 409 && typeof body.runId === "string") {
-    return { runId: body.runId, alreadyRunning: true };
-  }
-  throw new Error(
-    typeof body.error === "string" && body.error !== ""
-      ? `${res.status} ${body.error}`
-      : `Could not start run (${res.status}).`,
-  );
-}
-
-export async function fetchRunStatus(runId: string): Promise<LiveRunStatus> {
-  return LiveRunStatusSchema.parse(await getJson(`/runs/${encodeURIComponent(runId)}/status`));
-}
-
-/** Subscribe to a run's Server-Sent Event stream. Returns an unsubscribe fn. */
-export function subscribeRunEvents(
-  runId: string,
-  onEvent: (event: LiveRunEvent) => void,
-  onError: () => void,
-): () => void {
-  const source = new EventSource(`${apiBase()}/runs/${encodeURIComponent(runId)}/events`);
-  source.onmessage = (message) => {
-    try {
-      onEvent(LiveRunEventSchema.parse(JSON.parse(message.data as string) as unknown));
-    } catch {
-      /* ignore one malformed frame; the status poll still converges */
-    }
-  };
-  source.onerror = () => {
-    onError();
-  };
-  return () => {
-    source.close();
-  };
-}
-
-/** Short display form of a run id for selectors. */
-export function shortRunId(runId: string): string {
-  return runId.length > 24 ? runId.slice(0, 24) + "…" : runId;
+/** Starts a repair, or finds the one that is being made right now. */
+export async function startRepair(passcode: string): Promise<string> {
+  const res = await fetch(`${apiBase()}/runs`, { method: "POST", ...(passcode === "" ? {} : { headers: { "x-a11yforge-passcode": passcode } }) });
+  const body = (await res.json().catch(() => ({}))) as { runId?: string; error?: string };
+  if ((res.status === 202 || res.status === 409) && typeof body.runId === "string") return body.runId;
+  throw new ApiError(res.status, body.error ?? "The server did not start a repair.");
 }
 
 // ---------------------------------------------------------------------------
-// Universal exploration client (Phase 8 product experience)
+// Checks of a website
 // ---------------------------------------------------------------------------
 
 export async function startExploration(url: string): Promise<string> {

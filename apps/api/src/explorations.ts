@@ -18,7 +18,7 @@ import {
   type RunExplorationOptions,
 } from "@a11yforge/engine";
 import { isPrivateTargetsAllowed } from "@a11yforge/engine";
-import { findBundledDir, resolveDataDir, resolveLiveRunsDir } from "./runs.js";
+import { bundledDir, dataDir, runsDir } from "./folders.js";
 import type { ApiLimits } from "./rate-limit.js";
 
 /**
@@ -99,11 +99,11 @@ async function findRecord(runId: string): Promise<ExplorationRecord | undefined>
   const active = records.get(runId);
   if (active !== undefined) return active;
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(runId)) return undefined;
-  for (const runsDir of [resolveLiveRunsDir(), findBundledDir("scans")]) {
-    const run = runsDir === null ? null : await readSavedScan(runsDir, runId);
-    if (runsDir === null || run === null) continue;
+  for (const folder of [runsDir(), bundledDir("scans")]) {
+    const run = folder === null ? null : await readSavedScan(folder, runId);
+    if (folder === null || run === null) continue;
     const record: ExplorationRecord = {
-      runId, entryUrl: run.target.entryUrl, runsDir, state: run.state,
+      runId, entryUrl: run.target.entryUrl, runsDir: folder, state: run.state,
       run, error: run.error, events: [], listeners: new Set(),
       controller: new AbortController(), finishedAt: run.finishedAt,
     };
@@ -118,20 +118,20 @@ async function findRecord(runId: string): Promise<ExplorationRecord | undefined>
 export async function findFinishedScan(runId: string): Promise<{ run: ExplorationRun; directory: string; bundled: boolean } | null> {
   const record = await findRecord(runId);
   if (record === undefined || record.state === "RUNNING" || record.run === null) return null;
-  return { run: record.run, directory: join(record.runsDir, record.runId), bundled: record.runsDir === findBundledDir("scans") };
+  return { run: record.run, directory: join(record.runsDir, record.runId), bundled: record.runsDir === bundledDir("scans") };
 }
 
 /** The seeded example gallery, limited to runs whose saved evidence still exists. */
 async function readExamples(): Promise<ExampleScanList> {
   let list: ExampleScanList;
   try {
-    const parsed = ExampleScanListSchema.safeParse(JSON.parse(await readFile(join(resolveDataDir(), "examples.json"), "utf8")));
+    const parsed = ExampleScanListSchema.safeParse(JSON.parse(await readFile(join(dataDir(), "examples.json"), "utf8")));
     if (!parsed.success) return { generatedAt: null, examples: [] };
     list = parsed.data;
   } catch { return { generatedAt: null, examples: [] }; }
-  const runsDir = resolveLiveRunsDir();
+  const folder = runsDir();
   const present = await Promise.all(list.examples.map((example) =>
-    access(join(runsDir, example.runId, "exploration.json")).then(() => true, () => false)));
+    access(join(folder, example.runId, "exploration.json")).then(() => true, () => false)));
   return { generatedAt: list.generatedAt, examples: list.examples.filter((_example, index) => present[index]) };
 }
 
@@ -216,7 +216,7 @@ export function registerExplorationRoutes(app: FastifyInstance, limits: ApiLimit
     const record: ExplorationRecord = {
       runId,
       entryUrl: url,
-      runsDir: resolveLiveRunsDir(),
+      runsDir: runsDir(),
       state: "RUNNING",
       run: null,
       error: null,
@@ -234,6 +234,7 @@ export function registerExplorationRoutes(app: FastifyInstance, limits: ApiLimit
       runsDir: record.runsDir,
       allowPrivate,
       signal: record.controller.signal,
+      onProblem: (err) => app.log.error({ err, runId }, "a scan had a problem"),
       emit: (event) => {
         appendEvent(record, event);
       },

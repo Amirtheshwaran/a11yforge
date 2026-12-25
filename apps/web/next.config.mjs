@@ -1,3 +1,18 @@
+import { readFileSync } from "node:fs";
+import { parseEnv } from "node:util";
+
+/** The .env file in the root of the project is for all its parts. Only what the web app needs is read, so no key gets in here. */
+function readSettings() {
+  let file = {};
+  try {
+    file = parseEnv(readFileSync(new URL("../../.env", import.meta.url), "utf8"));
+  } catch { /* There is none. */ }
+  for (const name of ["NEXT_PUBLIC_API_URL", "A11YFORGE_API_PROXY_TARGET"]) {
+    if (!process.env[name] && file[name]) process.env[name] = file[name];
+  }
+}
+readSettings();
+
 const apiProxyTarget = process.env["A11YFORGE_API_PROXY_TARGET"];
 
 /**

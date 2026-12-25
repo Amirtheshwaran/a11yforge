@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { ExplorationRun } from "@a11yforge/shared";
-import type { RunExplorationOptions } from "./orchestrator.js";
+import { runExploration, type RunExplorationOptions } from "./orchestrator.js";
 import { openTestSite, pageOf, type TestSite } from "./test-support.js";
 
 type LiveEvent = Parameters<NonNullable<RunExplorationOptions["emit"]>>[0];
@@ -64,5 +64,24 @@ describe("what a visitor can follow while a scan runs", () => {
       }
     }
     assert.deepEqual(events.filter((event) => event.stage === "fixing").map((event) => event.page).filter((page) => page !== 1), [], "the second page has nothing to fix");
+  });
+
+  it("says in plain words when a scan breaks off, and keeps the details for whoever runs the server", async () => {
+    const site = await openTestSite({ "/": pageOf("<p>Hello.</p>") });
+    try {
+      const problems: unknown[] = [];
+      const said: string[] = [];
+      const run = await runExploration({
+        runId: "breaks", entryUrl: site.origin, runsDir: site.runsDir, allowPrivate: true, onProblem: (problem) => problems.push(problem),
+        emit: ({ stage, message }) => { said.push(message); if (stage === "scanning") throw new Error("Internal details of /srv/app"); },
+      });
+      assert.equal(run.state, "FAILED");
+      assert.equal(run.error, "The scan broke off because of an error in A11yForge or in its browser. Please try again.");
+      assert.equal(said.at(-1), run.error);
+      assert.deepEqual(problems.map(String), ["Error: Internal details of /srv/app"]);
+      assert.ok(!JSON.stringify(run).includes("/srv/app"));
+    } finally {
+      await site.close();
+    }
   });
 });

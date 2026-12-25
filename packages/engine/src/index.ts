@@ -1,8 +1,7 @@
-/** What the API and the deploy scripts use. Engine code imports its own modules directly. */
-export { newRunId } from "./interaction/runner.js";
-export { RunArtifactError, buildRunViewModel, findDemoRunId, listRunSummaries } from "./runview/read-model.js";
+/** What the server and the deploy scripts use. */
 export { isPrivateTargetsAllowed, TargetRejectedError, validateTargetUrl } from "./explore/target.js";
 export { runExploration, type RunExplorationOptions } from "./explore/orchestrator.js";
 export { findInRepository } from "./source/connect.js";
 export { repositoryAt, RepositoryError } from "./source/repository.js";
-export { collectSpendLedger, runAutonomousRepair, type AutorunResult } from "./autorun/pipeline.js";
+export { recordedRepair } from "./repair/recorded.js";
+export { RECORD_FILE, runRepair, type RepairOptions } from "./repair/run.js";

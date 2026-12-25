@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { ScanPage } from "@/components/scan/scan-page";
+import { ScanPage } from "../../../components/scan/scan-page";
 
 export const metadata: Metadata = { title: "Website check | A11yForge" };
 

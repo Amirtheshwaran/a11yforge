@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { ExplorationFindingSchema } from "@a11yforge/shared";
 import { problemsOf } from "./lib/problems.ts";
-import { liveTourModel, recordedTourModel, tourSegment } from "./lib/tour-model.ts";
+import { liveTourModel, tourSegment } from "./lib/tour-model.ts";
 
 const SITE = "https://shop.test";
 const box = { x: 320, y: 240, width: 120, height: 40, viewportWidth: 1280, viewportHeight: 720, screenshot: "capture.png", label: "Search button", selector: "button" };
@@ -27,6 +27,7 @@ describe("walking through the problems of a live scan", () => {
     const model = render([finding("label"), finding("button-name", { severity: "critical" }), finding("label", { pageUrl: `${SITE}/about` })]);
     assert.deepEqual([model.id, model.label, model.note], ["real-scan", "shop.test", "Checked on 25 December 2026"]);
     assert.deepEqual(model.chapters.map(({ kind }) => kind), ["overview", "finding", "finding", "summary"]);
+    assert.deepEqual(model.chapters.map(({ name }) => name), ["Website", "1", "2", "All fixes"]);
     assert.match(model.chapters[0].title, /^2 problems/);
     assert.deepEqual(stops(model).map(({ title }) => title), ["A button has no name", "2 form fields have no label"]);
     assert.deepEqual(stops(model).map(({ eyebrow }) => eyebrow), ["Problem 1 of 2", "Problem 2 of 2"]);
@@ -89,7 +90,7 @@ describe("walking through the problems of a live scan", () => {
 
   it("says that the example is a shop with mistakes on purpose, not an address nobody can open", () => {
     const { label, note } = render([finding("label")], { runId: "example", target: { entryUrl: "http://127.0.0.1:3002/" } });
-    assert.equal(label, "Example: a small test shop");
+    assert.equal(label, "Example: our practice shop");
     assert.match(note, /mistakes.*on purpose/i);
   });
 });
@@ -111,34 +112,5 @@ describe("reversible tour timeline", () => {
     const reused = { from: 0, to: 0, mix: 0 };
     assert.equal(tourSegment(1.5, 4, reused), reused);
     assert.ok(Math.abs(reused.mix - 0.5) < 1e-12);
-  });
-});
-
-describe("recorded repair truth", () => {
-  const attempt = { attempt: 1, summary: "Create a bounded patch", state: "TYPECHECK_FAILED", behaviorFixed: true, typecheckPassed: false, buildPassed: false, scenarioPassed: false, outcomeNote: "The compiler rejected the patch.", diagnosticCodes: ["TS18048"], diagnosticMessages: ["src/App.tsx(152,21): error TS18048: 'last' is possibly 'undefined'."] };
-  const recorded = { runId: "recorded-run", model: "test-meta-model", critic: { decision: "ACCEPT" }, targetLabel: "Controlled test website", artifacts: { beforeModalUrl: "/before.png", modalOpenUrl: "/modal.png", focusEscapedUrl: "/failure.png", afterUrl: "/after.png" }, focusTrace: [{ role: "button", accessibleName: "Continue", insideModal: true }, { role: "link", accessibleName: "Help", insideModal: false }], finding: { passedBefore: false }, sourceTrace: { topFile: "src/App.tsx", startLine: 10, endLine: 30 }, attempts: [attempt, { ...attempt, attempt: 2, state: "ACCEPTED", typecheckPassed: true, buildPassed: true, scenarioPassed: true }], finalStatus: "ACCEPTED", verification: { typecheckPassed: true, buildPassed: true, primaryReplayPassed: true, reverseReplayPassed: true, axeBaselinePreserved: true, decisionBasis: "Measured gates passed." } };
-  it("preserves rejection, revision, and proof and never manufactures legacy coordinates", () => {
-    const model = recordedTourModel(recorded, (url) => url, { 1: "+ first", 2: "+ revised" });
-    assert.deepEqual(model.chapters.map((chapter) => chapter.kind), ["overview", "finding", "interaction", "source", "repair", "rejection", "revision", "verification"]);
-    assert.equal(model.chapters.find((chapter) => chapter.kind === "source").source.text, "+ first");
-    assert.equal(model.chapters.at(-1).outcome, "verified");
-    assert.ok(model.chapters.every((chapter) => chapter.markers.length === 0 && chapter.focusSteps.every((step) => step.box === null)));
-  });
-  it("shows the compiler's own words and credits the model only with reasoning", () => {
-    const model = recordedTourModel(recorded, (url) => url, {});
-    const byKind = (kind) => model.chapters.find((chapter) => chapter.kind === kind);
-    assert.ok(byKind("rejection").facts.some((fact) => fact.includes("'last' is possibly 'undefined'")));
-    assert.match(byKind("rejection").body, /rejected its own AI repair/);
-    assert.ok(byKind("repair").facts.includes("Proposed by test-meta-model"));
-    assert.ok(byKind("revision").facts.some((fact) => fact.includes("test-meta-model")));
-    assert.doesNotMatch(byKind("verification").body, /meta|model/i);
-    assert.ok(byKind("verification").facts.at(-1).includes("cannot override a failed gate"));
-    const withoutCritic = recordedTourModel({ ...recorded, critic: null }, (url) => url, {});
-    assert.ok(withoutCritic.chapters.at(-1).facts.every((fact) => !fact.includes("critic")));
-  });
-  it("cannot show a verified payoff if any deterministic gate failed", () => {
-    const model = recordedTourModel({ ...recorded, verification: { ...recorded.verification, primaryReplayPassed: false } }, (url) => url, {});
-    assert.equal(model.chapters.at(-1).outcome, "unresolved");
-    assert.notEqual(model.chapters.at(-1).title, "Fixed. Checked. Proven.");
   });
 });
