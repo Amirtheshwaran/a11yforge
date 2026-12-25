@@ -32,7 +32,6 @@ export interface RuleFixes {
   after: number;
 }
 
-
 const keyOf = (node: { rule: string; id: number }): string => `${node.rule}:${node.id}`;
 /** Rules about the page as a whole, where one element's change shows up on another. */
 const isAboutPage = (rule: string): boolean => /^landmark|^region$|^heading|has-heading/.test(rule);
@@ -252,6 +251,7 @@ export async function fixRules(ctx: FixContext): Promise<RuleFixes> {
   let settled = false;
   for (let round = 0; round < MAX_ROUNDS; round += 1) {
     ctx.checkCancelled();
+    const applied = styles; // These were on the page when the rules ran.
     const failing = new Map(now.map((node) => [keyOf(node), node]));
     const useless = new Set(proposals.filter((proposal) => failing.has(keyOf(proposal))));
     let stylesChanged = false;
@@ -274,19 +274,16 @@ export async function fixRules(ctx: FixContext): Promise<RuleFixes> {
     }
 
     const unexplained: FailingNode[] = [];
-    for (const node of now.filter((entry) => !known.has(keyOf(entry)))) {
-      const matching = await page.evaluate(({ id, selectors }) => {
-        const el = window.__a11yforge.byId(id);
-        return selectors.map((selector) => el?.closest(selector) != null);
-      }, { id: node.id, selectors: styles.map((style) => style.selector) });
-      const guilty = styles.filter((_, index) => matching[index]);
-      if (guilty.length > 0 && !isAboutPage(node.rule)) {
-        stylesChanged = true;
-        const narrowed = await Promise.all(guilty.map(async (style): Promise<StyleChange[]> => {
-          const selector = style.narrow ? null : await selectorFor(page, style.ids);
-          return selector === null ? [] : [{ ...style, selector, narrow: true, important: true, replaces: false }];
-        }));
-        styles = [...styles.filter((style) => !guilty.includes(style)), ...narrowed.flat()];
+    const surprises = now.filter((entry) => !known.has(keyOf(entry)));
+    const touching = await page.evaluate(({ ids, selectors }) => ids.map((id) => {
+      const el = window.__a11yforge.byId(id);
+      return selectors.filter((selector) => el?.closest(selector) != null);
+    }), { ids: surprises.map(({ id }) => id), selectors: applied.map(({ selector }) => selector) });
+    const guilty = new Set<string>();
+    for (const [index, node] of surprises.entries()) {
+      const causes = isAboutPage(node.rule) ? [] : touching[index] ?? [];
+      if (causes.length > 0) {
+        for (const selector of causes) guilty.add(selector);
         continue;
       }
       const candidates = proposals.filter((proposal) => !useless.has(proposal) && (!isAboutPage(node.rule) || isAboutPage(proposal.rule)));
@@ -294,6 +291,15 @@ export async function fixRules(ctx: FixContext): Promise<RuleFixes> {
       const suspects = candidates.filter((proposal) => near === null || proposal.changes.some(({ id }) => near.has(id)));
       for (const suspect of suspects) useless.add(suspect);
       if (suspects.length === 0) unexplained.push(node);
+    }
+    if (guilty.size > 0) {
+      // The rule is used in places where the old color was fine: change it only where it was not.
+      stylesChanged = true;
+      styles = (await Promise.all(styles.map(async (style): Promise<StyleChange[]> => {
+        if (!guilty.has(style.selector)) return [style];
+        const selector = style.narrow ? null : await selectorFor(page, style.ids);
+        return selector === null ? [] : [{ ...style, selector, narrow: true, important: true, replaces: false }];
+      }))).flat();
     }
     if (unexplained.length > 0) {
       // Nothing we changed is near it. See whether it is also there without our changes.

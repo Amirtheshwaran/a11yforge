@@ -333,7 +333,9 @@ export function installFixTools(): void {
   const wordsFromPrompt = (el: Element): Words | null => {
     const [first, second] = el.localName === "select" ? Array.from((el as HTMLSelectElement).options) : [];
     if (first === undefined) return null;
-    const isPrompt = first.disabled || ["", "#", "0", "-1"].includes(first.value) || (!first.hasAttribute("value") && second?.hasAttribute("value") === true);
+    // A list that counts from zero starts with an answer, unless its words ask for one.
+    const asks = /^\W*(please\b|choose\b|select\b|pick\b)|^\s*[-–—]|(…|\.\.\.|:)\s*$/i.test(first.text);
+    const isPrompt = first.disabled || ["", "#"].includes(first.value) || (["0", "-1"].includes(first.value) && asks) || (!first.hasAttribute("value") && second?.hasAttribute("value") === true);
     const text = first.text.replace(/^[^\p{L}]+|[^\p{L})]+$/gu, "").replace(/^(please )?(choose|select|pick)\b( (a|an|your|the|one|from))*\s*/i, "");
     return isPrompt && text.length > 2 ? words(text.charAt(0).toUpperCase() + text.slice(1), "its first option", true) : null;
   };

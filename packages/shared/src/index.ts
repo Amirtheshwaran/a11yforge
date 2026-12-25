@@ -205,7 +205,7 @@ export type {
   WebTarget,
 } from "./explore.js";
 export { criterionOf, wordsForBehavior, wordsForRule } from "./wording.js";
-export type { ProblemWords } from "./wording.js";
+export type { ProblemWords, Topic } from "./wording.js";
 export {
   CommandFactSchema,
   ExecutionProfileSchema,

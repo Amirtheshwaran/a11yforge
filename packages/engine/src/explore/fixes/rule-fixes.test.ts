@@ -12,6 +12,8 @@ const PIXEL = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAA
 const PAGES = {
   "/contrast": pageOf(`<p class="note">Grey text on white</p><p class="note">And another</p>`, "<style>.note { color: #999; }</style>"),
   "/two-backgrounds": pageOf(`<p class="tag">On white</p><div style="background:#222"><p class="tag" style="margin:0">On black</p></div>`, "<style>.tag { color: #999; }</style>"),
+  "/shared-color": pageOf(`<p class="tag">On white</p><div style="background:#222"><p class="tag">One</p><p class="tag">Two</p><p class="tag">Three</p></div>
+    <button type="button" class="btn"><i class="fa fa-search"></i></button>`, "<style>.tag { color: #999; margin: 0 } button { width: 40px; height: 40px; }</style>"),
   "/inherited-color": pageOf(`<div class="byline">By <b>someone</b> <i>today</i></div>`, "<style>.byline { color: #aaa; }</style>"),
   "/icon-button": pageOf(`<button type="button" class="btn"><i class="fa fa-search"></i></button> <button type="button" class="quantity-decrement"></button>`,
     "<style>button { width: 40px; height: 40px; }</style>"),
@@ -35,7 +37,8 @@ const PAGES = {
     "<style>a { color: #0000ee; text-decoration: none } p { color: #000 }</style>"),
   "/decoration": pageOf(`<img src="/img/border_left_top.gif" width="90" height="40"><img src="/img/nav_news.gif" width="90" height="27">`),
   "/jump-links": pageOf(`<a href="#prices" class="x"></a> <a href="#n1" class="y"></a><h2 id="prices">Our prices</h2><p id="n1">1</p>`, "<style>.x, .y { display: inline-block; width: 30px; height: 30px; }</style>"),
-  "/select-prompt": pageOf(`<select><option value="">Choose a country</option><option value="fr">France</option></select> <select><option>Red</option><option>Blue</option></select>`),
+  "/select-prompt": pageOf(`<select><option value="">Choose a country</option><option value="fr">France</option></select> <select><option>Red</option><option>Blue</option></select>
+    <select><option value="0">Adult (26+)</option><option value="1">Child</option></select> <select><option value="0">Select a size</option><option value="1">Small</option></select>`),
   "/inline-colors": pageOf(`<p style="margin: 0; color: #999">Grey words</p><p><font color="#aaaaaa">Old <b>words</b></font></p>`),
   "/changes-by-itself": pageOf(`<button type="button" class="fa fa-search" id="b" style="width:40px;height:40px"></button><div id="late"></div>
     <script>new MutationObserver(() => { if (!late.childElementCount) late.innerHTML = '<img src="/x.png" width="50" height="50">'; }).observe(b, { attributes: true });</script>`),
@@ -68,6 +71,15 @@ describe("fixes for the automated rules", () => {
     assert.equal(fix.status, "proven");
     assert.deepEqual([fix.fixed, fix.total], [1, 1]);
     assert.deepEqual(run.pageFixes.map(({ before: was, after: is }) => [was, is]), [[1, 0]]);
+  });
+
+  it("keeps the other fixes when a color used in many places has to be changed in one", async () => {
+    const run = await site.scan("/shared-color");
+    const color = fixFor(run, "color-contrast");
+    assert.deepEqual([color.status, color.fixed, color.total], ["proven", 1, 1]);
+    assert.doesNotMatch(color.code, /^\.tag \{/, "the text on the dark background keeps its color");
+    assert.equal(fixFor(run, "button-name").status, "proven");
+    assert.deepEqual(run.pageFixes.map(({ after: is }) => is), [0]);
   });
 
   it("finds the rule that sets a color further up the page", async () => {
@@ -191,7 +203,7 @@ describe("fixes for the automated rules", () => {
 
   it("names a drop-down after its prompt, but not after an ordinary option", async () => {
     const fix = fixFor(await site.scan("/select-prompt"), "select-name");
-    assert.deepEqual(fix.edits.map((edit) => edit.words?.text), ["Country"]);
+    assert.deepEqual(fix.edits.map((edit) => edit.words?.text), ["Country", "Size"], "\"Adult (26+)\" is an answer, not a question");
     assert.equal(fix.status, "partial");
   });
 
