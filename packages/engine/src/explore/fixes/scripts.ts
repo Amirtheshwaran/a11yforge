@@ -130,3 +130,17 @@ window.addEventListener("keydown", (event) => {
   if (event.key === "Tab" && event.target.closest?.(${quote(selector)})) event.stopImmediatePropagation();
 }, true);`;
 }
+
+/** Takes slides and menus out of the Tab order while they are out of sight. `frame` is null for the window itself. */
+export function skipHiddenScript(groups: { parts: string; frame: string | null }[]): string {
+  return `// Keeps the Tab key and screen readers out of parts of the page while they are out of sight.
+(() => {
+  const skipWhileHidden = (parts, frame = null) => {
+    const watcher = new IntersectionObserver((entries) => {
+      for (const { target, intersectionRatio } of entries) target.inert = intersectionRatio < 0.1;
+    }, { root: frame, threshold: 0.1 });
+    for (const part of parts) watcher.observe(part);
+  };
+${groups.map(({ parts, frame }) => `  skipWhileHidden(document.querySelectorAll(${quote(parts)})${frame === null ? "" : `, document.querySelector(${quote(frame)})`});`).join("\n")}
+})();`;
+}

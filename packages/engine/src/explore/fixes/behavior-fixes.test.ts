@@ -37,7 +37,13 @@ const PAGES = {
   "/drawn-checkbox": pageOf(`<label class="choice"><input type="checkbox"><span>Weekly news</span></label> <div><input type="checkbox" id="c" class="off"><label for="c">Daily news</label></div>`,
     "<style>input { position: absolute; opacity: 0; outline: none; }</style>"),
   "/many-links": pageOf(`<div class="menu">${Array.from({ length: 14 }, (_, n) => `<p><a href="#${n}">Link ${n}</a></p>`).join("")}</div>`, "<style>a { outline: none !important; }</style>"),
-  "/off-screen": pageOf(`<a href="#a">One</a><div style="height:50px;overflow:hidden;position:relative"><ul style="position:absolute;top:-300px"><li><a href="/slide">Hidden slide</a></li></ul></div>`),
+  "/carousel": pageOf(`<p><a href="#before">Before</a></p>
+    <div class="window" style="position:relative;width:300px;height:60px;overflow:hidden"><ul style="position:absolute;top:-120px;margin:0;padding:0;list-style:none">
+      ${[1, 2, 3, 4, 5].map((n) => `<li style="height:60px"><a href="/deal-${n}">Slide ${n}</a></li>`).join("")}</ul></div>
+    <p><a href="#after">After</a></p>`),
+  "/closed-menu": pageOf(`<nav aria-label="Menu" style="position:fixed;top:0;left:-300px;width:280px;height:100%"><ul>
+    <li><a href="/a">Shoes</a></li><li><a href="/b">Hats</a></li><li><a href="/c">Coats</a></li></ul></nav><p><a href="#x">On the page</a></p>`),
+  "/faded-menu": pageOf(`<ul style="opacity:0"><li><a href="/a">Shoes</a></li><li><a href="/b">Hats</a></li></ul><p><a href="#x">On the page</a></p>`),
   "/refocusing-trap": pageOf(`<a href="#a">First</a> <label>Code <input id="ed"></label> <button type="button">After</button>
     <script>ed.addEventListener("blur", () => setTimeout(() => ed.focus()));</script>`),
 };
@@ -122,10 +128,15 @@ describe("fixes for keyboard and screen reader behavior", () => {
     assert.ok(fix.code.split("\n").length < 8, fix.code);
   });
 
-  it("does not drag content that is off screen into view", async () => {
-    const finding = findingFor(await site.scan("/off-screen"), "focus-not-visible");
-    assert.ok(finding !== undefined);
-    assert.equal(finding.fix, null);
+  it("keeps Tab out of slides and menus while they are out of sight", async () => {
+    const [slides, menu, faded] = await Promise.all([site.scan("/carousel"), site.scan("/closed-menu"), site.scan("/faded-menu")]);
+    const fix = fixFor(slides, "focus-out-of-sight");
+    assert.deepEqual([fix.status, fix.fixed, fix.total], ["proven", 2, 2]);
+    assert.match(fix.code, /IntersectionObserver[\s\S]*inert/);
+    assert.match(fix.proof[0] ?? "", /from link "Before" again: it went past 2 .* to link "Slide 3"/);
+    assert.match(fix.proof[1] ?? "", /into view/);
+    assert.equal(fixFor(menu, "focus-out-of-sight").status, "proven");
+    assert.equal(findingFor(faded, "focus-out-of-sight")?.fix, null, "how a faded menu opens is not known");
   });
 
   it("lets Tab out of a trap, and claims nothing when it cannot", async () => {

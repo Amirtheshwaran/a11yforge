@@ -3,6 +3,7 @@ import type { Fix, FixEdit, ProbeResult } from "@a11yforge/shared";
 import { affectedBy } from "../findings.js";
 import { checkDialog, pressOpener, type DialogOpener } from "../probes/dialog-probe.js";
 import { listExpandables, pressExpandable, readExpandState, type ExpandState } from "../probes/disclosure-probe.js";
+import { findHiding, focusShows } from "../focus-visibility.js";
 import { focusById, readFocus } from "../probes/keyboard-probe.js";
 import { findUnreachableTabs, listTabs } from "../probes/tabs-probe.js";
 import { loadAxe } from "../probes/axe-probe.js";
@@ -10,7 +11,7 @@ import { listOf, plural, type ProbeContext } from "../probes/types.js";
 import { announcementsOf, withAnnouncement } from "./announced.js";
 import { installFixTools, type Proposal } from "./in-page.js";
 import { announce, closeUp } from "./rule-fixes.js";
-import { dialogScript, expandedScript, pressScript, tabsScript, untrapScript } from "./scripts.js";
+import { dialogScript, expandedScript, pressScript, skipHiddenScript, tabsScript, untrapScript } from "./scripts.js";
 import { StyleReader, type StyleSource } from "./style-source.js";
 
 /**
@@ -382,20 +383,11 @@ function explainFocus(id: number): { way: Way; holder: number } {
   return { way: "none", holder: id };
 }
 
-/**
- * Whether focus here can be seen now. Stricter than the check that finds the
- * problem: on a page that moves by itself, a difference proves nothing.
- */
+/** Whether focus here can certainly be seen now. */
 async function showsFocus(page: Page, id: number): Promise<boolean> {
   if (!(await page.evaluate(focusById, id))) return false;
   const { stop } = await page.evaluate(readFocus);
-  if (stop?.id === id && stop.outlined) return true;
-  const shoot = (): Promise<Buffer> => page.screenshot({ animations: "disabled", caret: "hide", scale: "css", timeout: 5000 });
-  const focused = await shoot();
-  await page.evaluate(() => (window.__a11yforge.activeElement() as HTMLElement | null)?.blur());
-  const [first, second] = [await shoot(), await shoot()];
-  await page.evaluate(focusById, id);
-  return first.equals(second) && !first.equals(focused);
+  return stop?.id === id && (stop.outlined || await focusShows(page, stop) === "yes");
 }
 
 async function showFocus({ ctx, result }: Attempt): Promise<Fix | null> {
@@ -497,6 +489,106 @@ async function showFocus({ ctx, result }: Attempt): Promise<Fix | null> {
   });
 }
 
+/** Runs inside the page: puts focus on the last stop before an element, or at the start of the page. */
+function focusBefore(id: number): string {
+  const tools = window.__a11yforge;
+  const el = tools.byId(id);
+  const before = tools.tabStops().filter((stop) => el !== null && (stop.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).at(-1);
+  if (before !== undefined) {
+    (before as HTMLElement).focus();
+    return tools.describe(before).label;
+  }
+  const start = document.createElement("span");
+  start.tabIndex = -1;
+  document.body.prepend(start);
+  start.focus();
+  return "the start of the page";
+}
+
+async function skipHidden({ ctx, result }: Attempt): Promise<Fix | null> {
+  const { page, ids: found } = await freshTab(ctx, affectedElements(result));
+  const settle = (): Promise<void> => page.waitForTimeout(150);
+
+  // What is hidden changes as slides move, so the script gets every slide of the strip.
+  const groups = new Map<number, { frame: number | null; part: number; ids: number[] }>();
+  for (const id of present(found)) {
+    await page.evaluate(focusById, id); // Scrolls to it, as far as that is possible.
+    const hiding = await page.evaluate(findHiding, id);
+    if (hiding === null || hiding.isSeeThrough) continue; // How a faded part comes back cannot be told from here.
+    const frame = hiding.frame?.id ?? null;
+    const known = groups.get(frame ?? hiding.part);
+    if (known === undefined) groups.set(frame ?? hiding.part, { frame, part: hiding.part, ids: [id] });
+    else known.ids.push(id);
+  }
+  const usable: { frame: string | null; parts: string; group: { frame: number | null; part: number; ids: number[] } }[] = [];
+  for (const group of groups.values()) {
+    const { strip, tag } = await page.evaluate((id) => {
+      const { parentElement, localName } = window.__a11yforge.byId(id) ?? document.body;
+      return { strip: window.__a11yforge.idOf(parentElement ?? document.body), tag: localName };
+    }, group.part);
+    const holder = await selectorFor(page, [group.frame === null ? group.part : strip]);
+    const frame = group.frame === null ? null : await selectorFor(page, [group.frame]);
+    if (holder !== null && (group.frame === null || frame !== null)) usable.push({ parts: group.frame === null ? holder : `${holder} > ${tag}`, frame, group });
+  }
+  const [first] = usable;
+  if (first === undefined) return null;
+  const code = skipHiddenScript(usable);
+  await page.evaluate(code);
+  await settle();
+
+  // Press Tab through every part again. Nothing that is out of sight may get focus.
+  let start = "";
+  let next = "";
+  for (const { group } of usable) {
+    const [firstId = 0, lastId = firstId] = [group.ids[0], group.ids.at(-1)];
+    const from = await page.evaluate(focusBefore, firstId);
+    for (let presses = 0; presses < group.ids.length + 20; presses += 1) {
+      await page.keyboard.press("Tab");
+      const { stop } = await page.evaluate(readFocus);
+      if (next === "") [start, next] = [from, stop?.label ?? "the end of the page"];
+      if (stop === null) break;
+      const hiding = await page.evaluate(findHiding, stop.id);
+      if (hiding !== null && (group.ids.includes(stop.id) || hiding.frame?.id === group.frame)) return null;
+      const isPast = await page.evaluate(([last, now]) => {
+        const [a, b] = [window.__a11yforge.byId(last ?? 0), window.__a11yforge.byId(now ?? 0)];
+        return a !== null && b !== null && (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+      }, [lastId, stop.id]);
+      if (isPast) break;
+    }
+
+    // A part that comes into view has to work again.
+    await page.evaluate(({ part, frame }) => {
+      const tools = window.__a11yforge;
+      const el = tools.byId(part) as HTMLElement;
+      const strip = frame === null || el.parentElement === tools.byId(frame) ? el : el.parentElement ?? el;
+      const box = frame === null ? { x: 0, y: 0 } : tools.byId(frame)?.getBoundingClientRect() ?? { x: 0, y: 0 };
+      const now = el.getBoundingClientRect();
+      strip.style.translate = `${box.x - now.x}px ${box.y - now.y}px`;
+    }, group);
+    await settle();
+    await page.evaluate(focusBefore, firstId);
+    await page.keyboard.press("Tab");
+    if ((await page.evaluate(readFocus)).stop?.id !== firstId) return null;
+  }
+
+  // The slides may have moved on by now. A link in a slide that happens to be on show is covered all the same.
+  const solved = await page.evaluate(({ all, covered }) => {
+    const { byId, contains } = window.__a11yforge;
+    return all.filter((id) => covered.some(({ part, frame, ids }) => {
+      const [el, strip] = [byId(id), byId(part)?.parentElement ?? null];
+      return ids.includes(id) || (frame !== null && el !== null && strip !== null && contains(strip, el));
+    })).length;
+  }, { all: present(found), covered: usable.map(({ group }) => group) });
+  return fixOf(solved, affectedBy(result), {
+    summary: "Keep the Tab key out of slides and menus while they are out of sight.",
+    code,
+    proof: [
+      `Added this script to the page in a real browser and pressed Tab from ${start} again: it went past ${plural(first.group.ids.length, "control")} that nobody can see, to ${next}.`,
+      "Moved a hidden part into view: Tab could reach it again.",
+    ],
+  });
+}
+
 const RECIPES: Record<string, (attempt: Attempt) => Promise<Fix | null>> = {
   "dialog-focus-escape": holdFocus,
   "dialog-focus-lost": holdFocus,
@@ -508,6 +600,7 @@ const RECIPES: Record<string, (attempt: Attempt) => Promise<Fix | null>> = {
   "unreachable-control": makeReachable,
   "keyboard-trap": untrap,
   "focus-not-visible": showFocus,
+  "focus-out-of-sight": skipHidden,
 };
 
 /** Tries a fix for each problem. `unfinished` lists the kinds whose attempt broke off. */

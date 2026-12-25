@@ -12,6 +12,7 @@ import type { MeasuredBox } from "./page-tools.js";
 export const PROBE_WCAG: Record<string, string[]> = {
   "keyboard-trap": ["2.1.2"],
   "focus-not-visible": ["2.4.7"],
+  "focus-out-of-sight": ["2.4.7"],
   "unreachable-control": ["2.1.1"],
   "mouse-only-control": ["2.1.1"],
   "tabs-not-reachable": ["2.1.1"],
@@ -52,7 +53,9 @@ function isMeasuredBox(value: unknown): value is MeasuredBox {
 /** Boxes that can be drawn on a saved screenshot. A box without its screenshot is left out, never moved. */
 function highlightsOf(result: ProbeResult, evidence: ProbeResult["evidence"]): ElementHighlight[] {
   return evidence.flatMap(({ data }) => {
-    const { box, boxLabel, screenshot, selector } = data;
+    const { screenshot } = data;
+    // "drawn" stands in for an element that is on no picture, such as a link in a hidden slide.
+    const { box, boxLabel, selector } = (data["drawn"] ?? data) as Record<string, unknown>;
     if (!isMeasuredBox(box) || typeof boxLabel !== "string" || boxLabel === "") return [];
     const shot = screenshot === undefined ? result.screenshots[0] : screenshot;
     if (typeof shot !== "string" || !result.screenshots.includes(shot)) return [];

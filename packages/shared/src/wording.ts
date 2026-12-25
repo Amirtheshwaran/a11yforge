@@ -175,6 +175,11 @@ const BEHAVIORS: Record<string, Omit<ProblemWords, "title">> = {
     advice: "Draw a ring around whatever has keyboard focus.",
     topic: "keyboard",
   },
+  "focus-out-of-sight": {
+    why: "People who press Tab lose track of where they are, and screen readers read out things that are not on the screen.",
+    advice: "While a slide or menu is out of sight, hide it from the keyboard too.",
+    topic: "keyboard",
+  },
   "unreachable-control": {
     why: "For people who use a keyboard, a switch or voice control, a control that takes no focus does not exist.",
     advice: "Use a real button or link, which a keyboard can reach by itself.",

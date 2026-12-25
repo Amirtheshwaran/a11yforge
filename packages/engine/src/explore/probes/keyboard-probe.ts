@@ -1,5 +1,6 @@
 import type { Page } from "playwright";
 import type { ProbeResult } from "@a11yforge/shared";
+import { findHiding, focusShows } from "../focus-visibility.js";
 import type { ElementFacts } from "../page-tools.js";
 import {
   buildProbeResult,
@@ -14,9 +15,10 @@ import {
 /**
  * Walks the page with the Tab key, as someone without a mouse would.
  *
- * Two failures are reported, and only when they were seen to happen: focus that
- * no ordinary key can move on (a trap), and focus that changes nothing on
- * screen. What the walk could not reach within its limit is said, not guessed.
+ * Three failures are reported, and only when they were seen to happen: focus
+ * that no ordinary key can move on (a trap), focus that changes nothing on
+ * screen, and focus that goes to a slide or menu nobody can see. What the walk
+ * could not reach within its limit is said, not guessed.
  */
 
 export interface FocusStop extends ElementFacts {
@@ -25,7 +27,7 @@ export interface FocusStop extends ElementFacts {
   /** A text field shows a blinking cursor, which counts as visible focus. */
   hasCursor: boolean;
   inModal: boolean;
-  /** The browser draws an outline here that nothing covers. */
+  /** The browser draws an outline here that nothing covers, cuts off or makes see-through. */
   outlined: boolean;
 }
 
@@ -43,6 +45,13 @@ export function readFocus(): { leftPage: boolean; stop: FocusStop | null } {
   const rect = el.getBoundingClientRect();
   const middle = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
   const transparent = /^rgba\(.*, 0\)$/.test(style.outlineColor);
+  let isCutOff = false;
+  for (let node = el.parentElement; node !== null && node !== document.body && node !== document.documentElement; node = node.parentElement) {
+    const { overflowX, overflowY } = getComputedStyle(node);
+    if (overflowX === "visible" && overflowY === "visible") continue;
+    const frame = node.getBoundingClientRect();
+    isCutOff ||= rect.right <= frame.left || rect.left >= frame.right || rect.bottom <= frame.top || rect.top >= frame.bottom;
+  }
   return {
     leftPage: false,
     stop: {
@@ -52,7 +61,7 @@ export function readFocus(): { leftPage: boolean; stop: FocusStop | null } {
         || (el.localName === "input" && !["checkbox", "radio", "range", "color", "file", "button", "submit", "reset", "image"].includes(type)),
       inModal: tools.openDialogs().some((dialog) => tools.isModal(dialog) && tools.contains(dialog, el)),
       outlined: style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0 && !transparent
-        && rect.width > 4 && rect.height > 4 && middle !== null && (tools.contains(el, middle) || middle.contains(el)),
+        && rect.width > 4 && rect.height > 4 && !isCutOff && el.checkVisibility({ opacityProperty: true }) && middle !== null && (tools.contains(el, middle) || middle.contains(el)),
     },
   };
 }
@@ -67,22 +76,6 @@ export function focusById(id: number): boolean {
 
 const MAX_PIXEL_CHECKS = 40;
 const MAX_FOCUS_SHOTS = 3;
-
-/**
- * Compares the whole screen with and without focus on this element. Only a
- * screen that stays identical, pixel for pixel, counts as invisible focus, so
- * any style of indicator anywhere on screen is accepted.
- */
-export async function focusChangesScreen(page: Page, id: number): Promise<boolean> {
-  const shoot = (): Promise<Buffer> => page.screenshot({ animations: "disabled", caret: "hide", scale: "css", timeout: 5000 });
-  const focused = await shoot();
-  await page.evaluate(() => (window.__a11yforge.activeElement() as HTMLElement | null)?.blur());
-  const blurred = await shoot();
-  await page.evaluate((elementId) => (window.__a11yforge.byId(elementId) as HTMLElement | null)?.focus({ preventScroll: true }), id);
-  if (!focused.equals(blurred)) return true;
-  await page.waitForTimeout(150); // An indicator that a script adds may arrive late.
-  return !(await shoot()).equals(blurred);
-}
 
 /** Presses a key and waits as a person would, so a script that moves focus right afterwards has its say. */
 async function pressKey(page: Page, key: string): Promise<ReturnType<typeof readFocus>> {
@@ -133,6 +126,8 @@ export const keyboardProbe: AccessibilityProbe = {
     const walk: FocusStop[] = [];
     const visitedAt = new Map<number, number>();
     const unseen: { stop: FocusStop; screenshot: string | null }[] = [];
+    /** Controls that are out of sight, by the part of the page that hides them. */
+    const hidden = new Map<number, { stops: FocusStop[]; frame: ElementFacts | null; screenshot: string | null }>();
     let shotAtScroll: { scrollY: number; name: string } | null = null;
     let focusShots = 0;
     let checkedForVisibility = 0;
@@ -148,23 +143,53 @@ export const keyboardProbe: AccessibilityProbe = {
       trace.record("tab-step", `Focus moved to ${stop.label}.`);
       ctx.say(`Pressed Tab: focus moved to ${stop.label}.`);
       if (stop.hasCursor || stop.presses > 1) return;
-      if (!stop.outlined) {
+      if (stop.outlined) {
+        checkedForVisibility += 1;
+        return;
+      }
+      const hiding = await page.evaluate(findHiding, stop.id);
+      const place = hiding === null ? undefined : hidden.get(hiding.frame?.id ?? hiding.part);
+      if (place === undefined) {
         if (pixelChecks >= MAX_PIXEL_CHECKS) return;
         pixelChecks += 1;
-        if (!(await focusChangesScreen(page, stop.id))) {
-          const problem = `Nothing on screen showed that ${stop.label} had focus.`;
-          ctx.say(problem);
-          const scrollY = stop.box?.scrollY ?? 0;
-          if (shotAtScroll?.scrollY !== scrollY && focusShots < MAX_FOCUS_SHOTS) {
-            const name = await ctx.captureScreenshot();
-            focusShots += 1;
-            shotAtScroll = name === null ? null : { scrollY, name };
-          }
-          unseen.push({ stop, screenshot: shotAtScroll?.scrollY === scrollY ? shotAtScroll.name : null });
-          trace.record("focus-not-visible", problem);
+        const shows = await focusShows(page, stop);
+        if (shows === "unclear") {
+          trace.record("focus-unclear", `The page keeps moving around ${stop.label}, so whether focus can be seen there was not judged.`);
+          return;
+        }
+        if (shows === "yes") {
+          checkedForVisibility += 1;
+          return;
         }
       }
       checkedForVisibility += 1;
+      const problem = hiding === null ? `Nothing on screen showed that ${stop.label} had focus.` : `Focus went to ${stop.label}, which is out of sight.`;
+      ctx.say(problem);
+      trace.record(hiding === null ? "focus-not-visible" : "focus-out-of-sight", problem);
+      if (place !== undefined) {
+        place.stops.push(stop);
+        return;
+      }
+      if (hiding !== null) {
+        // Show the part that hides the control, because the control itself is on no picture.
+        const frame = hiding.frame === null ? null : await page.evaluate((frameId) => {
+          const tools = window.__a11yforge;
+          const el = tools.byId(frameId);
+          el?.scrollIntoView({ block: "center" });
+          return el === null ? null : tools.describe(el);
+        }, hiding.frame.id);
+        const screenshot = focusShots < MAX_FOCUS_SHOTS ? await ctx.captureScreenshot() : null;
+        focusShots += 1;
+        hidden.set(hiding.frame?.id ?? hiding.part, { stops: [stop], frame, screenshot });
+        return;
+      }
+      const scrollY = stop.box?.scrollY ?? 0;
+      if (shotAtScroll?.scrollY !== scrollY && focusShots < MAX_FOCUS_SHOTS) {
+        const name = await ctx.captureScreenshot();
+        focusShots += 1;
+        shotAtScroll = name === null ? null : { scrollY, name };
+      }
+      unseen.push({ stop, screenshot: shotAtScroll?.scrollY === scrollY ? shotAtScroll.name : null });
     };
 
     /** Records a trap when no ordinary key leads out of `loop`. */
@@ -274,6 +299,31 @@ export const keyboardProbe: AccessibilityProbe = {
           elementEvidence("focus-not-visible", stop, `Focus on ${stop.label} changed nothing on screen.`, screenshot)),
         actionTrace: steps.steps,
         screenshots,
+        standardReferences: ["https://www.w3.org/WAI/WCAG22/Understanding/focus-visible.html"],
+        startedAt,
+      }));
+    }
+
+    if (hidden.size > 0) {
+      const places = [...hidden.values()];
+      const stops = places.flatMap((place) => place.stops);
+      const steps = newTraceRecorder(ctx.pageUrl);
+      steps.record("walked", `Pressed Tab ${plural(presses, "time")} and looked for each control on the screen.`);
+      for (const stop of stops.slice(0, 8)) steps.record("focus-out-of-sight", `Focus went to ${stop.label}, which was nowhere to be seen.`);
+      results.push(buildProbeResult(ctx, {
+        probeId: "keyboard-traversal",
+        status: "failed",
+        title: "Keyboard focus goes to things that are out of sight.",
+        humanSummary:
+          `Tab moved to ${listOf(stops.map((stop) => stop.label))}, in a part of the page that is not on show. ` +
+          `Someone using a keyboard has to press Tab ${plural(stops.length, "time")} there without seeing where they are.`,
+        severity: "serious",
+        evidence: places.flatMap(({ stops: here, frame, screenshot }) => here.map((stop, index) =>
+          elementEvidence("focus-out-of-sight", { ...stop, box: null }, `Focus on ${stop.label} was out of sight.`, screenshot, {
+            drawn: index > 0 || frame === null ? null : { box: frame.box, boxLabel: `Hides ${listOf(here.map((other) => other.label))}`, selector: frame.selector },
+          }))),
+        actionTrace: steps.steps,
+        screenshots: places.flatMap(({ screenshot }) => (screenshot === null ? [] : [screenshot])),
         standardReferences: ["https://www.w3.org/WAI/WCAG22/Understanding/focus-visible.html"],
         startedAt,
       }));

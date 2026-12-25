@@ -18,6 +18,22 @@ const dialogPage = (open: string, close: string): string => pageOf(`
 const KEEPS_FOCUS = `ok.focus(); box.onkeydown = (e) => { if (e.key === "Tab") { e.preventDefault(); (document.activeElement === ok ? shut : ok).focus(); } };`;
 
 const PAGES = {
+  "/slow-and-far-focus": pageOf(`<a href="#a" id="slow">Slow</a> <a href="#b" id="remote">Remote</a><p id="status" style="margin-top:400px">Status</p>
+    <script>const paint = (color) => () => setTimeout(() => { slow.style.background = color; }, 60); slow.onfocus = paint("#fd0"); slow.onblur = paint("");</script>`,
+    "<style>a:focus { outline: none } #remote:focus ~ #status { background: #fd0 }</style>"),
+  "/carousel": pageOf(`<p><a href="#before">Before</a></p>
+    <div style="position:relative;width:300px;height:60px;overflow:hidden"><ul style="position:absolute;top:-120px;margin:0;padding:0;list-style:none">
+      ${[1, 2, 3, 4, 5].map((n) => `<li style="height:60px"><a href="/deal-${n}">Slide ${n}</a></li>`).join("")}</ul></div>
+    <p><a href="#after">After</a></p>`),
+  "/closed-menu": pageOf(`<nav aria-label="Menu" style="position:fixed;top:0;left:-300px;width:280px;height:100%"><ul>
+    <li><a href="/a">Shoes</a></li><li><a href="/b">Hats</a></li><li><a href="/c">Coats</a></li></ul></nav><p><a href="#x">On the page</a></p>`),
+  "/faded-menu": pageOf(`<ul style="opacity:0"><li><a href="/a">Shoes</a></li><li><a href="/b">Hats</a></li></ul><p><a href="#x">On the page</a></p>`),
+  "/restless": pageOf(`<p><a href="#a">One</a> <a href="#b">Two</a> <a href="#c">Three</a> <a href="#d" class="seen">Four</a></p>
+    <div id="spot" style="position:absolute;left:800px;top:500px;width:90px;height:30px"></div>
+    <script>let on = false; setInterval(() => { on = !on; spot.style.background = on ? "#999" : "#ddd"; }, 40);</script>`, "<style>a:focus { outline: none } .seen:focus { background: #fd0 }</style>"),
+  "/smooth": pageOf(["One", "Two", "Three"].map((name) => `<p style="margin-top:1200px"><a href="#x">${name}</a></p>`).join(""), "<style>html { scroll-behavior: smooth } a:focus { outline: none }</style>"),
+  "/moving-links": pageOf(`<p><a href="#a">Still</a></p><p id="ticker" style="position:relative;height:30px"><a href="#b" class="quiet" style="position:absolute">News</a></p>
+    <script>let at = 0; setInterval(() => { at = (at + 7) % 60; ticker.firstElementChild.style.left = at + "px"; }, 30);</script>`, "<style>.quiet:focus { outline: none }</style>"),
   "/opens-leaky-dialog": dialogPage("ok.focus();", "go.focus();"),
   "/opens-good-dialog": dialogPage(KEEPS_FOCUS, "go.focus();"),
   "/opens-forgetful-dialog": dialogPage(KEEPS_FOCUS, ""),
@@ -123,8 +139,42 @@ describe("what the scanner learns by using a page", { concurrency: 4 }, () => {
     assert.ok((finding?.highlights.length ?? 0) > 0);
   });
 
+  it("is not fooled by something else on the page that changes by itself", async () => {
+    const finding = findingFor(await site.scan("/restless"), "focus-not-visible");
+    assert.deepEqual(finding?.highlights.map(({ label }) => label), ['link "One"', 'link "Two"', 'link "Three"']);
+  });
+
+  it("is not fooled by a page that scrolls smoothly", async () => {
+    assert.equal(findingFor(await site.scan("/smooth"), "focus-not-visible")?.affected, 3);
+  });
+
+  it("claims nothing about a control inside something that keeps moving", async () => {
+    const run = await site.scan("/moving-links");
+    assert.deepEqual(problemsOf(run), []);
+    const walk = run.probeResults.find(({ probeId }) => probeId === "keyboard-traversal");
+    assert.match(walk?.humanSummary ?? "", /visible on the 1 control where that was checked/);
+  });
+
   it("accepts any visible change as a focus indicator", async () => {
     assert.deepEqual(problemsOf(await site.scan("/own-focus-style")), []);
+  });
+
+  it("accepts one that a script adds late, and one that shows up far from the control", async () => {
+    const run = await site.scan("/slow-and-far-focus");
+    assert.deepEqual(problemsOf(run), []);
+    assert.match(run.probeResults.find(({ probeId }) => probeId === "keyboard-traversal")?.humanSummary ?? "", /visible on the 2 controls where that was checked/);
+  });
+
+  it("finds focus that goes to slides and menus nobody can see", async () => {
+    const [slides, menu, faded] = await Promise.all([site.scan("/carousel"), site.scan("/closed-menu"), site.scan("/faded-menu")]);
+    for (const run of [slides, menu, faded]) assert.deepEqual(problemsOf(run), ["focus-out-of-sight"]);
+    const finding = findingFor(slides, "focus-out-of-sight");
+    assert.equal(finding?.affected, 2);
+    assert.match(finding?.whatHappened ?? "", /link "Slide 1" and link "Slide 2"/);
+    // The slides themselves are not on the picture, so the part that hides them is marked.
+    assert.deepEqual([finding?.highlights.length, finding?.highlights[0]?.height], [1, 60]);
+    assert.equal(findingFor(menu, "focus-out-of-sight")?.affected, 3);
+    assert.equal(findingFor(faded, "focus-out-of-sight")?.affected, 2);
   });
 
   it("finds a skip link that never appears", async () => {

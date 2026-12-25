@@ -184,7 +184,8 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
   let browser: Browser | null = null;
   try {
     emit("opening", "running", `Opening ${validated.hostname} in a real browser.`);
-    browser = await chromium.launch();
+    // Pages that glide to where they scroll would still be moving when a check looks at them.
+    browser = await chromium.launch({ args: ["--disable-smooth-scrolling"] });
     // A service worker could fetch addresses the guard below never sees.
     const context = await browser.newContext({ serviceWorkers: "block", acceptDownloads: false });
     await context.addInitScript(installPageTools);
