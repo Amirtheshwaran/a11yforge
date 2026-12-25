@@ -1,0 +1,165 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { ExplorationFindingSchema } from "@a11yforge/shared";
+import { headlineOf, kindOf, limitsOf, pageNameOf, problemsOf } from "./lib/problems.ts";
+
+const SITE = "https://shop.test";
+const BOX = { screenshot: "one.png", x: 10, y: 10, width: 50, height: 20, viewportWidth: 1280, viewportHeight: 720, label: "image", selector: "img" };
+
+const fix = (overrides = {}) => ({
+  status: "proven", summary: "Describe each picture in its alt text.", fixed: 1, total: 1, proof: ["Made this change on the page in a real browser and ran the same check again: it passes now."],
+  edits: [{ selector: "img", before: "<img>", after: "<img alt=\"Shoes\">" }], ...overrides,
+});
+let count = 0;
+const finding = (problem, page, overrides = {}) => ExplorationFindingSchema.parse({
+  findingId: `f-${count += 1}`, category: "automated-finding", title: `Title of ${problem}`, whatHappened: "What happened.", whyItMatters: `Why ${problem} matters.`, advice: `What to do about ${problem}.`,
+  pageUrl: `${SITE}${page}`, severity: "serious", probeId: "page-axe-scan", highlights: [BOX], problem, affected: 1, wcag: ["1.1.1"], ...overrides,
+});
+const runWith = (findings, overrides = {}) => ({
+  findings, limitations: [], pagesVisited: [`${SITE}/`, `${SITE}/new`], probeResults: [{ status: "failed", pageUrl: `${SITE}/` }], target: { entryUrl: `${SITE}/` }, ...overrides,
+});
+const list = (...findings) => problemsOf(runWith(findings));
+
+describe("the list of problems", () => {
+  it("has the same problem once, however many pages it is on", () => {
+    const problems = list(finding("image-alt", "/", { affected: 2 }), finding("label", "/"), finding("image-alt", "/new", { affected: 3, severity: "critical" }));
+    assert.equal(problems.length, 2);
+    const [images] = problems;
+    assert.equal(images.title, "5 images have no description");
+    assert.equal(images.severity, "critical");
+    assert.equal(images.affected, 5);
+    assert.deepEqual(images.pages, [{ url: `${SITE}/new`, affected: 3, fixed: 0 }, { url: `${SITE}/`, affected: 2, fixed: 0 }], "the page with most of it comes first");
+    assert.equal(images.findings.length, 2);
+  });
+
+  it("keeps the title of a check that brings its own", () => {
+    const own = { category: "confirmed-failure", probeId: "dialog-behavior", title: "Keyboard focus can leave an open dialog", wcag: ["2.4.3"] };
+    const problems = list(finding("dialog-focus-escape", "/", own), finding("dialog-focus-escape", "/new", own));
+    assert.deepEqual(problems.map(({ title, topic }) => [title, topic]), [["Keyboard focus can leave an open dialog", "keyboard"]]);
+  });
+
+  it("puts what fails WCAG first, then the worst, then the most common", () => {
+    const problems = list(
+      finding("region", "/", { wcag: [], severity: "critical", affected: 40 }),
+      finding("html-has-lang", "/", { wcag: ["3.1.1"] }),
+      finding("color-contrast", "/", { wcag: ["1.4.3"], affected: 9 }),
+      finding("button-name", "/", { wcag: ["4.1.2"], severity: "critical" }),
+    );
+    assert.deepEqual(problems.map(({ kind }) => kind), ["button-name", "color-contrast", "html-has-lang", "region"]);
+    assert.deepEqual(problems.map(({ goodPractice }) => goodPractice), [false, false, false, true]);
+    assert.deepEqual(problems.map(({ number }) => number), [1, 2, 3, 4]);
+  });
+
+  it("leaves out what was only noticed or could not be tested", () => {
+    assert.deepEqual(list(finding("x", "/", { category: "observation" }), finding("y", "/", { category: "not-tested" })), []);
+  });
+
+  it("says how far the tested fixes go", () => {
+    const status = (...fixes) => list(...fixes.map((each, index) => finding("image-alt", `/${index}`, { affected: 2, fix: each })))[0];
+    const all = fix({ fixed: 2, total: 2 });
+    assert.equal(status(all, all).status, "fixed");
+    assert.equal(status(all, null).status, "partly");
+    assert.equal(status(fix({ status: "partial", fixed: 1, total: 2 })).status, "partly");
+    assert.equal(status(null).status, "person");
+    assert.equal(status(all, null).fixed, 2);
+  });
+
+  it("lists a change that several pages need once", () => {
+    const logo = { selector: "header img", before: "<img src=logo>", after: "<img src=logo alt=Shop>" };
+    const shoe = { selector: "main img", before: "<img src=shoe>", after: "<img src=shoe alt=Shoe>" };
+    const [problem] = list(finding("image-alt", "/", { affected: 2, fix: fix({ fixed: 2, total: 2, edits: [logo, shoe] }) }), finding("image-alt", "/new", { fix: fix({ edits: [logo] }) }));
+    assert.deepEqual(problem.fix.changes.map(({ after, pages }) => [after, pages]), [[logo.after, [`${SITE}/`, `${SITE}/new`]], [shoe.after, [`${SITE}/`]]]);
+  });
+
+  it("joins the styles of all pages without repeating them", () => {
+    const [a, b] = [".a {\n  color: #111111;\n}", ".b {\n  color: #222222;\n}"];
+    const styles = (code) => ({ fix: fix({ edits: [], code }) });
+    assert.equal(list(finding("color-contrast", "/", styles(`${a}\n\n${b}`)), finding("color-contrast", "/new", styles(a)))[0].fix.code, `${a}\n\n${b}`);
+    const other = ".a {\n  color: #333333;\n}";
+    assert.equal(list(finding("color-contrast", "/", styles(a)), finding("color-contrast", "/new", styles(other)))[0].fix.code,
+      `/* On / */\n${a}\n\n/* On /new */\n${other}`, "one rule cannot have two colors, so each page keeps its own");
+  });
+
+  it("knows when the other fixes already solve it", () => {
+    const solved = fix({ edits: [], code: "", summary: "Nothing more to do here: the other fixes for this page solve this too." });
+    assert.equal(list(finding("region", "/", { fix: solved }))[0].fix.byOthers, true);
+    assert.equal(list(finding("image-alt", "/", { fix: fix() }))[0].fix.byOthers, false);
+  });
+
+  it("does not claim that a fix was tried in scans from before fixes existed", () => {
+    const old = (rule, overrides = {}) => finding("", "/", { findingId: `page-axe-scan-${rule}-0`, affected: 0, wcag: [], advice: "", title: "Automated check: images must have alternate text", whatHappened: "An automated accessibility check (image-alt) failed on 4 elements, including img.", ...overrides });
+    const [images] = list(old("image-alt"));
+    assert.deepEqual([images.title, images.status, images.goodPractice, images.affected], ["4 images have no description", "unknown", false, 4]);
+    assert.match(images.advice, /alt text/);
+    const strange = list(finding("", "/", { findingId: "a-1", affected: 0 }), finding("", "/", { findingId: "a-2", affected: 0 }));
+    assert.equal(strange.length, 2, "problems of an unknown kind are not mixed");
+  });
+
+  it("recognizes the rule in the id that older scans gave a finding", () => {
+    assert.equal(kindOf({ problem: "", findingId: "page-axe-scan-color-contrast-3" }), "color-contrast");
+    assert.equal(kindOf({ problem: "label", findingId: "x" }), "label");
+    assert.equal(kindOf({ problem: "", findingId: "dialog-behavior-1" }), "");
+  });
+});
+
+describe("the headline", () => {
+  const read = (findings, overrides) => {
+    const run = runWith(findings, overrides);
+    return headlineOf(run, problemsOf(run));
+  };
+  const bad = (problem, works, extra = {}) => finding(problem, "/", { fix: works ? fix() : null, ...extra });
+  const advice = { wcag: [] };
+
+  it("says how many problems have a fix that works", () => {
+    assert.equal(read([bad("label", true)]).title, "1 problem, and a fix that works.");
+    assert.equal(read([bad("label", true), bad("image-alt", true)]).title, "2 problems, and a fix that works for each.");
+    assert.equal(read([bad("label", true), bad("image-alt", false)]).title, "2 problems. 1 has a fix that works.");
+    assert.equal(read([bad("label", true), bad("image-alt", true), bad("list", false)]).title, "3 problems. 2 have a fix that works.");
+    assert.equal(read([bad("list", false)]).title, "1 problem to look at.");
+  });
+
+  it("says that nothing on the real site has changed", () => {
+    assert.match(read([bad("label", true)]).text, /our own browser.*Nothing on the real site has changed\./);
+    assert.doesNotMatch(read([bad("label", false)]).text, /tried/);
+  });
+
+  it("keeps advice apart from what fails WCAG", () => {
+    assert.equal(read([bad("label", true), bad("region", false, advice)]).title, "1 problem, and a fix that works.");
+    assert.match(read([bad("label", true), bad("region", false, advice)]).text, /1 more thing could be better/);
+    assert.equal(read([bad("region", false, advice), bad("tabindex", true, advice)]).title, "No WCAG failures found. 2 things could be better.");
+  });
+
+  it("does not mistake a clean result for a guarantee, or a blocked scan for a clean one", () => {
+    const clean = read([], { probeResults: [{ status: "passed" }] });
+    assert.equal(clean.title, "These checks found no problems.");
+    assert.match(clean.text, /only a person/);
+    const blocked = read([], { probeResults: [], limitations: [{ code: "authentication-required", message: "This site redirected to a sign-in page.", pageUrl: "" }] });
+    assert.equal(blocked.title, "This site could not be checked.");
+    assert.equal(blocked.text, "This site redirected to a sign-in page.");
+  });
+
+  it("does not talk about fixes in scans from before fixes existed", () => {
+    assert.deepEqual(read([finding("", "/", { wcag: [], affected: 0 })]).title, "1 problem found.");
+  });
+});
+
+describe("what could not be checked", () => {
+  it("says the same thing about several pages once", () => {
+    const gone = (page) => ({ code: "page-unavailable", message: `The server answered 404 for ${SITE}${page}, so there was no usable page to test.`, pageUrl: `${SITE}${page}` });
+    const slow = { code: "time-budget-exceeded", message: "Exploration stopped after the 120-second budget; results cover the pages tested so far.", pageUrl: "" };
+    assert.deepEqual(limitsOf({ limitations: [gone("/a"), slow, gone("/b")] }), [
+      { text: "2 linked pages answered with an error, so there was nothing to check on them.", pages: [`${SITE}/a`, `${SITE}/b`] },
+      { text: slow.message, pages: [] },
+    ]);
+    assert.deepEqual(limitsOf({ limitations: [gone("/a")] }), [{ text: gone("/a").message, pages: [] }]);
+  });
+});
+
+describe("page names", () => {
+  it("are short, and mark the first page", () => {
+    assert.equal(pageNameOf(`${SITE}/`), "/");
+    assert.equal(pageNameOf(`${SITE}/new?p=2`), "/new?p=2");
+    assert.equal(pageNameOf(`${SITE}/${"long/".repeat(30)}`).length, 60);
+    assert.equal(pageNameOf("not an address"), "not an address");
+  });
+});

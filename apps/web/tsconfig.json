@@ -5,6 +5,7 @@
     "plugins": [{ "name": "next" }],
     "allowJs": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "incremental": true,
     "moduleResolution": "Bundler",
     "paths": {
