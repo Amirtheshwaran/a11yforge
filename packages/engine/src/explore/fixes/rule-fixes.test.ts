@@ -85,6 +85,16 @@ describe("fixes for the automated rules", () => {
     assert.ok(fix.proof.some((line) => /looks exactly the same/.test(line)), fix.proof.join("\n"));
   });
 
+  it("records what the browser tells screen readers, before and after", async () => {
+    const [icons, pictures, colors] = await Promise.all([site.scan("/icon-button"), site.scan("/decoration"), site.scan("/contrast")]);
+    assert.deepEqual(fixFor(icons, "button-name").edits.map((edit) => edit.heard), [
+      { before: { role: "button", name: "" }, after: { role: "button", name: "Search" } },
+      { before: { role: "button", name: "" }, after: { role: "button", name: "Decrease quantity" } },
+    ]);
+    assert.deepEqual(fixFor(pictures, "image-alt").edits.map((edit) => edit.heard?.after), [{ role: "", name: "" }, { role: "image", name: "News" }], "a decoration is skipped without a word");
+    assert.equal(fixFor(colors, "color-contrast").edits[0]?.heard, null, "nobody hears a color");
+  });
+
   it("reuses the words of another link to the same place", async () => {
     const run = await site.scan("/image-link");
     const words = fixFor(run, "image-alt").edits[0]?.words;
@@ -98,6 +108,7 @@ describe("fixes for the automated rules", () => {
     const fix = fixFor(await site.scan("/form"), "label");
     assert.equal(fix.status, "proven");
     assert.deepEqual(fix.edits.flatMap((edit) => (edit.words === null ? [] : [[edit.words.text, edit.words.guessed]])), [["Email address", false], ["Search", false], ["Postal code", true]]);
+    assert.ok(fix.edits.every((edit) => !edit.before.includes("style=")), "taking pictures leaves an empty style attribute behind, which is not the page's own code");
   });
 
   it("works out the page's language from its text", async () => {

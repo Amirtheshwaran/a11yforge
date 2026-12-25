@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExplorationFinding, ExplorationPolicy, ExplorationRun, Fix } from "@a11yforge/shared";
-import { runExploration } from "./orchestrator.js";
+import { runExploration, type RunExplorationOptions } from "./orchestrator.js";
 
 /** Small real websites for scanner tests: nothing here is used by the product. */
 
@@ -17,7 +17,7 @@ export interface TestSite {
   runsDir: string;
   /** Every request the site received, as "METHOD /path". */
   requests: string[];
-  scan: (path: string, policy?: Partial<ExplorationPolicy>) => Promise<ExplorationRun>;
+  scan: (path: string, policy?: Partial<ExplorationPolicy>, emit?: RunExplorationOptions["emit"]) => Promise<ExplorationRun>;
   close: () => Promise<void>;
 }
 
@@ -50,7 +50,7 @@ export async function openTestSite(pages: Record<string, string | TestPage>): Pr
     origin,
     runsDir,
     requests,
-    scan: async (path, policy = {}) => {
+    scan: async (path, policy = {}, emit = () => undefined) => {
       const fixErrors: string[] = [];
       const run = await runExploration({
         runId: path.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "") || "root",
@@ -59,6 +59,7 @@ export async function openTestSite(pages: Record<string, string | TestPage>): Pr
         allowPrivate: true,
         policy: { maxPages: 1, ...policy },
         onFixError: (reasons) => fixErrors.push(...reasons),
+        emit,
       });
       // An empty result from a scan that never ran must not pass a "no problems" test.
       if (run.state !== "COMPLETED") throw new Error(`The scan did not complete: ${run.error}`);

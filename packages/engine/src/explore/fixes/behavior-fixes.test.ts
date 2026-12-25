@@ -66,6 +66,7 @@ describe("fixes for keyboard and screen reader behavior", () => {
     const fix = fixFor(await site.scan("/unnamed-dialog"), "dialog-missing-name");
     assert.match(fix.edits[0]?.after ?? "", /aria-labelledby="t"/);
     assert.deepEqual(fix.edits[0]?.words, { text: "Your details", from: "its own heading", guessed: false });
+    assert.deepEqual(fix.edits[0]?.heard, { before: { role: "dialog", name: "" }, after: { role: "dialog", name: "Your details" } });
   });
 
   it("makes focus visible, says which rule hid it and shows the difference", async () => {

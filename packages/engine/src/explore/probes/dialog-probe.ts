@@ -165,10 +165,12 @@ export async function checkDialog(ctx: ProbeContext, page: Page, dialog: DialogF
   const results: ProbeResult[] = [];
   const opening = opener === null ? "The dialog was open when the page loaded." : `Pressed Enter on ${opener.label}, and ${called} opened.`;
   const context = { dialog: { selector: dialog.selector, name: title }, opener };
+  ctx.say(opening);
   const fail = async (input: {
     kind: string; severity: ProbeResult["severity"]; title: string; summary: string; steps: string[];
     path: ElementFacts[]; reference: string;
   }): Promise<void> => {
+    ctx.say(input.title);
     const screenshot = await ctx.captureScreenshot();
     const trace = newTraceRecorder(ctx.pageUrl);
     for (const step of [opening, ...input.steps]) trace.record("step", step);

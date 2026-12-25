@@ -21,6 +21,8 @@ export interface ProbeContext {
   pageUrl: string;
   surface: PageSurface;
   maxTabSteps: number;
+  /** Tells the visitor what just happened, with a saved picture when there is a new one. */
+  say: (message: string, screenshot?: string | null) => void;
   /** Saves a screenshot of `page` and returns its file name, or null once the budget is used up. */
   captureScreenshot: () => Promise<string | null>;
   /** Replaces the practice tab with a fresh one, after a check changed too much. */

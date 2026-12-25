@@ -42,8 +42,8 @@ describe("exploration routes", () => {
   beforeEach(() => {
     clearExplorationsForTests();
     setExplorationRunnerForTests(async (options) => {
-      options.emit?.({ stage: "opening", status: "running", message: "Opening site." });
-      options.emit?.({ stage: "done", status: "passed", message: "Done." });
+      options.emit?.({ stage: "opening", status: "running", message: "Opening site.", page: 1, step: false, screenshot: null });
+      options.emit?.({ stage: "done", status: "passed", message: "Done.", page: 1, step: false, screenshot: null });
       return finishedRun(options.runId);
     });
   });
@@ -108,6 +108,45 @@ describe("exploration routes", () => {
     assert.equal(json.statusCode, 404);
     // Never leak test artifacts into the local runs directory.
     await rm(join(resolveLiveRunsDir(), runId), { recursive: true, force: true });
+  });
+
+  it("streams each step with its picture, and says when the scan has ended", async () => {
+    let finish = (): void => undefined;
+    setExplorationRunnerForTests(async (options) => {
+      options.emit?.({ stage: "opening", status: "running", message: "Opened the page.", page: 1, step: true, screenshot: "screenshot-0.png" });
+      await new Promise<void>((resolve) => { finish = resolve; });
+      options.emit?.({ stage: "interacting", status: "running", message: "Pressed Tab.", page: 2, step: true, screenshot: null });
+      return finishedRun(options.runId);
+    });
+    const app = buildServer();
+    const start = await app.inject({ method: "POST", url: "/explorations", payload: { url: "https://example.com/" } });
+    const { runId } = start.json() as { runId: string };
+    const watching = app.inject({ method: "GET", url: `/explorations/${runId}/events` });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    finish();
+    const stream = await Promise.race([watching, new Promise<null>((resolve) => { setTimeout(resolve, 1000, null); })]);
+    assert.ok(stream !== null, "the stream was still open after the scan had ended");
+    const sent = stream.body.trim().split("\n\n").map((line) => JSON.parse(line.replace("data: ", "")) as Record<string, unknown>);
+    assert.deepEqual(sent.map(({ message, page, step, screenshot, done }) => ({ message, page, step, screenshot, done })), [
+      { message: "Opened the page.", page: 1, step: true, screenshot: "screenshot-0.png", done: undefined },
+      { message: "Pressed Tab.", page: 2, step: true, screenshot: null, done: undefined },
+      { message: undefined, page: undefined, step: undefined, screenshot: undefined, done: true },
+    ]);
+  });
+
+  it("does not keep every finished scan in memory", async () => {
+    const app = buildServer();
+    const ids: string[] = [];
+    for (let index = 0; index < 25; index += 1) {
+      const start = await app.inject({ method: "POST", url: "/explorations", payload: { url: "https://example.com/" }, remoteAddress: `10.0.0.${index}` });
+      ids.push((start.json() as { runId: string }).runId);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    // The stubbed scanner saves nothing, so only what is still in memory can be found.
+    const found = await Promise.all(ids.map(async (id) => (await app.inject({ method: "GET", url: `/explorations/${id}` })).statusCode === 200));
+    assert.equal(found[0], false);
+    assert.equal(found.at(-1), true);
+    assert.ok(found.filter(Boolean).length <= 20);
   });
 
   it("cancels a running exploration", async () => {

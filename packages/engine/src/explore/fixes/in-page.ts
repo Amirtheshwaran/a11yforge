@@ -39,7 +39,7 @@ export interface FixTools {
   /** Takes a proposal back. */
   revert: (proposal: Proposal) => void;
   /** How the change reads in the page's code. */
-  show: (proposal: Proposal) => FixEdit[];
+  show: (proposal: Proposal) => Omit<FixEdit, "heard">[];
   /** A short CSS selector that matches these elements and no others, or null. */
   selectorFor: (ids: number[]) => string | null;
   /** The same, but may also match elements of the same kind elsewhere. */
@@ -515,7 +515,7 @@ export function installFixTools(): void {
     }
   };
 
-  const show = ({ changes, words: added }: Proposal): FixEdit[] => changes.flatMap(({ id, set: attributes }, index) => {
+  const show = ({ changes, words: added }: Proposal): Omit<FixEdit, "heard">[] => changes.flatMap(({ id, set: attributes }, index) => {
     const el = tools.byId(id);
     const before = original(id);
     if (el === null || before === null) return [];

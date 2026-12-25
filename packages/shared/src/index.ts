@@ -159,10 +159,10 @@ export type {
   RepairVerificationResult,
 } from "./verify.js";
 export {
-  EXPLORATION_STAGE_LABELS,
   ExampleScanListSchema,
   ExampleScanSchema,
   ExplorationEventSchema,
+  AnnouncementSchema,
   FixEditSchema,
   FixSchema,
   ExplorationFindingSchema,
@@ -184,6 +184,7 @@ export {
 } from "./explore.js";
 export type {
   ActionStep,
+  Announcement,
   ElementHighlight,
   ExampleScan,
   ExampleScanList,
@@ -203,6 +204,8 @@ export type {
   ProbeStatus,
   WebTarget,
 } from "./explore.js";
+export { criterionOf, wordsForBehavior, wordsForRule } from "./wording.js";
+export type { ProblemWords } from "./wording.js";
 export {
   CommandFactSchema,
   ExecutionProfileSchema,

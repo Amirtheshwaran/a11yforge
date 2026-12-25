@@ -152,6 +152,11 @@ export const ElementHighlightSchema = z.object({
 
 export type ElementHighlight = z.infer<typeof ElementHighlightSchema>;
 
+/** What the browser tells a screen reader about an element. Both are empty when it says nothing at all. */
+export const AnnouncementSchema = z.object({ role: z.string(), name: z.string() });
+
+export type Announcement = z.infer<typeof AnnouncementSchema>;
+
 /** One change to the page, shown as it is now and as it should be. */
 export const FixEditSchema = z.object({
   /** The element or style rule that changes. */
@@ -160,6 +165,8 @@ export const FixEditSchema = z.object({
   after: z.string(),
   /** Words this change adds and where they came from. A guess needs a person to check it. */
   words: z.object({ text: z.string(), from: z.string(), guessed: z.boolean() }).nullable().default(null),
+  /** What screen readers were told about the element before and after the change, when that differs. */
+  heard: z.object({ before: AnnouncementSchema, after: AnnouncementSchema }).nullable().default(null),
 });
 
 export type FixEdit = z.infer<typeof FixEditSchema>;
@@ -212,6 +219,8 @@ export const ExplorationFindingSchema = z.object({
   affected: z.number().int().min(0).default(0),
   /** WCAG success criteria it fails, for example "1.4.3". Empty for good-practice advice. */
   wcag: z.array(z.string()).default([]),
+  /** What to do about it, in one plain sentence. */
+  advice: z.string().default(""),
   /** A tested fix, or null when a person has to decide what to do. */
   fix: FixSchema.nullable().default(null),
 });
@@ -234,16 +243,6 @@ export const ExplorationStageSchema = z.enum([
 
 export type ExplorationStage = z.infer<typeof ExplorationStageSchema>;
 
-export const EXPLORATION_STAGE_LABELS: Record<ExplorationStage, string> = {
-  opening: "Opening website",
-  exploring: "Exploring pages",
-  scanning: "Testing accessibility",
-  interacting: "Testing keyboard interactions",
-  fixing: "Trying fixes in the browser",
-  reviewing: "Reviewing evidence",
-  done: "Done",
-};
-
 export const ExplorationEventSchema = z.object({
   eventId: z.string().min(1),
   runId: z.string().min(1),
@@ -252,6 +251,12 @@ export const ExplorationEventSchema = z.object({
   stage: ExplorationStageSchema,
   status: z.enum(["running", "passed", "failed", "skipped"]).default("running"),
   message: z.string().min(1),
+  /** Which page this is about, counting from 1. 0 until the first page is opened. */
+  page: z.number().int().min(0).default(0),
+  /** One small action inside a check, such as a key press. */
+  step: z.boolean().default(false),
+  /** A picture that was just taken. It can be opened right away. */
+  screenshot: z.string().nullable().default(null),
 });
 
 export type ExplorationEvent = z.infer<typeof ExplorationEventSchema>;

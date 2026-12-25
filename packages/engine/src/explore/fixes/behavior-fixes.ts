@@ -7,8 +7,9 @@ import { focusById, readFocus } from "../probes/keyboard-probe.js";
 import { findUnreachableTabs, listTabs } from "../probes/tabs-probe.js";
 import { loadAxe } from "../probes/axe-probe.js";
 import { listOf, plural, type ProbeContext } from "../probes/types.js";
+import { announcementsOf, withAnnouncement } from "./announced.js";
 import { installFixTools, type Proposal } from "./in-page.js";
-import { closeUp } from "./rule-fixes.js";
+import { announce, closeUp } from "./rule-fixes.js";
 import { dialogScript, expandedScript, pressScript, tabsScript, untrapScript } from "./scripts.js";
 import { StyleReader, type StyleSource } from "./style-source.js";
 
@@ -59,28 +60,24 @@ const present = (ids: (number | null)[]): number[] => ids.filter((id): id is num
 const selectorFor = (page: Page, ids: number[]): Promise<string | null> => page.evaluate((list) => window.__a11yforgeFixes.selectorFor(list), ids);
 const countStops = (page: Page): Promise<number> => page.evaluate(() => window.__a11yforge.tabStops().length);
 
-const applyAll = (page: Page, proposals: Proposal[]): Promise<FixEdit[]> => page.evaluate((all) => {
-  for (const proposal of all) window.__a11yforgeFixes.apply(proposal);
-  return all.flatMap((proposal) => window.__a11yforgeFixes.show(proposal));
-}, proposals);
+/** Makes the changes. Returns how they read in the code, and what screen readers call each element afterwards. */
+async function applyAll(page: Page, proposals: Proposal[]): Promise<{ edits: FixEdit[]; names: string[] }> {
+  const named = proposals.filter(({ words }) => words !== null).map(({ id }) => id);
+  const before = await announcementsOf(page, named);
+  const shown = await page.evaluate((all) => {
+    for (const proposal of all) window.__a11yforgeFixes.apply(proposal);
+    return all.map((proposal) => window.__a11yforgeFixes.show(proposal));
+  }, proposals);
+  const after = await announcementsOf(page, named);
+  return {
+    edits: proposals.flatMap(({ id }, index) => withAnnouncement(shown[index] ?? [], before.get(id), after.get(id))),
+    names: named.flatMap((id) => after.get(id)?.name || []),
+  };
+}
 
 const fixOf = (fixed: number, total: number, fix: Pick<Fix, "summary" | "proof"> & Partial<Fix>): Fix | null => fixed === 0 ? null : {
   status: fixed === total ? "proven" : "partial", edits: [], code: "", language: "js", cause: "", images: null, fixed, total, ...fix,
 };
-
-/** What the browser tells screen readers this element is called. */
-async function announcedName(page: Page, id: number): Promise<string> {
-  const session = await page.context().newCDPSession(page);
-  try {
-    await session.send("Accessibility.enable");
-    const { result } = await session.send("Runtime.evaluate", { expression: `window.__a11yforge.byId(${id})` });
-    if (result.objectId === undefined) return "";
-    const { nodes } = await session.send("Accessibility.getPartialAXTree", { objectId: result.objectId, fetchRelatives: false });
-    return String(nodes[0]?.name?.value ?? "").trim();
-  } finally {
-    await session.detach().catch(() => undefined);
-  }
-}
 
 // ------------------------------------------------------------------ dialogs
 
@@ -101,7 +98,7 @@ async function holdFocus({ ctx, result, failed }: Attempt): Promise<Fix | null> 
     return el === null ? null : { ...tools.describe(el), modal: true, givenName: tools.explicitNameOf(el), heading: "", stops: tools.tabStops().filter((stop) => tools.contains(el, stop)).length };
   }, dialog.selector) : (await pressOpener(page, opener))?.dialog ?? null;
   if (opened === null || opened.selector !== dialog.selector) return null;
-  const check = await checkDialog({ ...ctx, captureScreenshot: async () => null }, page, opened, opener);
+  const check = await checkDialog({ ...ctx, captureScreenshot: async () => null, say: () => undefined }, page, opened, opener);
   const remaining = check.results.map(kindOf);
   const after = await countStops(page);
   if (!check.closed || remaining.includes(kindOf(result)) || remaining.includes("dialog-focus-escape") || after < stops) return null;
@@ -131,9 +128,8 @@ async function nameDialog({ ctx, result }: Attempt): Promise<Fix | null> {
     rule: "aria-dialog-name", id: dialog.id, changes: [{ id: dialog.id, set: { "aria-label": openerName } }],
     words: { text: openerName, from: "the button that opens it", guessed: true },
   }];
-  const edits = await applyAll(page, own.length > 0 ? own : fallback);
-  const name = edits.length === 0 ? "" : await announcedName(page, dialog.id);
-  if (name === "") return null;
+  const { edits, names: [name] } = await applyAll(page, own.length > 0 ? own : fallback);
+  if (name === undefined) return null;
   return fixOf(1, 1, {
     summary: own.length > 0 ? "Name the dialog after its own heading." : "Give the dialog a name.",
     edits: edits.reverse(),
@@ -147,8 +143,7 @@ async function nameTabs({ ctx, result }: Attempt): Promise<Fix | null> {
   const { page, ids } = await freshTab(ctx, affectedElements(result));
   const nodes = present(ids).map((id) => ({ rule: "aria-command-name", id, data: [] }));
   const proposals = await page.evaluate((list) => window.__a11yforgeFixes.propose(list, null), nodes);
-  const edits = await applyAll(page, proposals);
-  const names = (await Promise.all(proposals.map(({ id }) => announcedName(page, id)))).filter((name) => name !== "");
+  const { edits, names } = await applyAll(page, proposals);
   return fixOf(names.length, ids.length, {
     summary: "Give each tab a name.", edits,
     proof: [`Made this change in a real browser and asked it what screen readers are told: ${listOf(names.map((name) => `"${name}"`))}.`],
@@ -164,7 +159,7 @@ async function moveBetweenTabs({ ctx, result }: Attempt): Promise<Fix | null> {
     const needed = (id: number): boolean => window.__a11yforge.byId(id)?.hasAttribute("tabindex") === false && (window.__a11yforge.byId(id) as HTMLElement).tabIndex < 0;
     return tabs.filter((tab) => needed(tab.id)).map((tab) => ({ id: tab.id, set: { tabindex: tab.id === start?.id ? "0" : "-1" } }));
   }), lists.map(({ tabs }) => tabs.map(({ id, selected }) => ({ id, selected }))));
-  const edits = await applyAll(page, changes.map((change) => ({ rule: "tabs", id: change.id, changes: [change], words: null })));
+  const { edits } = await applyAll(page, changes.map((change) => ({ rule: "tabs", id: change.id, changes: [change], words: null })));
   const code = tabsScript(await page.evaluate((ids) => ids.some((id) => !["button", "a"].includes(window.__a11yforge.byId(id)?.localName ?? "")), lists.flatMap(({ tabs }) => tabs.map((tab) => tab.id))));
   await page.evaluate(code);
   const stuck: string[] = [];
@@ -300,7 +295,7 @@ async function makeReachable({ ctx, result }: Attempt): Promise<Fix | null> {
     }
     if (reached && presses === keys.length) works.push(proposal);
   }
-  const edits = await page.evaluate((all) => all.flatMap((proposal) => window.__a11yforgeFixes.show(proposal)), works);
+  const edits = withAnnouncement(await page.evaluate((all) => all.flatMap((proposal) => window.__a11yforgeFixes.show(proposal)), works), undefined, undefined);
   const labels = await page.evaluate((list) => list.flatMap((id) => {
     const el = window.__a11yforge.byId(id);
     return el === null ? [] : [window.__a11yforge.describe(el).label];
@@ -494,7 +489,7 @@ async function showFocus({ ctx, result }: Attempt): Promise<Fix | null> {
     code,
     language: "css",
     edits: causes.slice(0, 5).map((source) => ({
-      selector: source.selector, before: `${source.selector} { ${source.declaration}; }`, after: `${focusSelector(source.selector)} { ${RING.join("; ")}; }`, words: null,
+      selector: source.selector, before: `${source.selector} { ${source.declaration}; }`, after: `${focusSelector(source.selector)} { ${RING.join("; ")}; }`, words: null, heard: null,
     })),
     cause: cause === undefined ? "" : `The browser's own outline is removed by "${cause.selector} { ${cause.declaration}; }" in ${cause.where}.`,
     proof: [`Added these styles to the page in a real browser and moved focus to ${fixed.length === 1 ? "the control" : `each of the ${fixed.length} controls`} again: it can be seen now.`],
@@ -525,7 +520,9 @@ export async function fixBehavior(ctx: BehaviorFixContext, failed: ProbeResult[]
     if (recipe === undefined || ctx.outOfTime()) continue;
     try {
       const fix = await recipe({ ctx, result, failed });
-      if (fix !== null) fixes.set(result, fix);
+      if (fix === null) continue;
+      fixes.set(result, fix);
+      announce(ctx, fix);
     } catch (error) {
       unfinished.push(`${kindOf(result)}: ${error instanceof Error ? error.message.split("\n")[0] : "unknown"}`);
     }

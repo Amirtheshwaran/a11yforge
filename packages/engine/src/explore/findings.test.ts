@@ -1,7 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { projectFindings } from "./findings.js";
-import type { ProbeResult } from "@a11yforge/shared";
+import { createRequire } from "node:module";
+import { criterionOf, type ProbeResult } from "@a11yforge/shared";
+import { criteriaOf, PROBE_WCAG, projectFindings } from "./findings.js";
 
 function baseResult(overrides: Partial<ProbeResult>): ProbeResult {
   return {
@@ -21,6 +22,9 @@ function baseResult(overrides: Partial<ProbeResult>): ProbeResult {
     ...overrides,
   };
 }
+
+const { _audit: audit } = createRequire(import.meta.url)("axe-core") as { _audit: { rules: { id: string; enabled: boolean; tags: string[] }[] } };
+const RUNNING_RULES = audit.rules.filter((rule) => rule.enabled && !rule.tags.some((tag) => tag === "experimental" || tag === "deprecated"));
 
 describe("projectFindings", () => {
   it("associates offscreen measurements with their exact bounded screenshot", () => {
@@ -47,12 +51,51 @@ describe("projectFindings", () => {
     const findings = projectFindings([axe]);
     assert.equal(findings.length, 2);
     assert.ok(findings.every((finding) => finding.category === "automated-finding"));
-    assert.ok((findings[0]?.title ?? "").includes("Images need text"));
+    assert.deepEqual(findings.map((finding) => finding.title), ["2 images have no description", "A form field has no label"]);
+    assert.match(findings[0]?.whatHappened ?? "", /image-alt/);
     for (const finding of findings) {
       assert.ok(finding.whatHappened !== "");
       assert.ok(finding.whyItMatters !== "");
       assert.ok(finding.howReproduced.length > 0);
     }
+  });
+
+  it("has plain words for every automated rule that runs by default", () => {
+    assert.ok(RUNNING_RULES.length > 80, `${RUNNING_RULES.length} rules`);
+    for (const { id } of RUNNING_RULES) {
+      const [one, several] = [1, 12].map((count) => {
+        const evidence = Array.from({ length: count }, () => ({ kind: "axe-violation", summary: "x", data: { ruleId: id, help: "Rule text", selector: "p" } }));
+        return projectFindings([baseResult({ probeId: "page-axe-scan", status: "failed", evidence })])[0];
+      });
+      assert.ok(one !== undefined && several !== undefined);
+      assert.notEqual(one.title, "Rule text", id);
+      for (const text of [one.title, several.title, one.whyItMatters, one.advice]) assert.doesNotMatch(text, /#|undefined|<|must|discernible|accessible name/i, id);
+      assert.match(one.title, /^[A-Z].*[^.]$/, id);
+      for (const sentence of [one.whyItMatters, one.advice]) assert.match(sentence, /^[A-Z].*\.$/, id);
+    }
+  });
+
+  it("knows the name of every WCAG criterion it can report", () => {
+    const reported = new Set([...RUNNING_RULES.flatMap((rule) => criteriaOf(rule.tags)), ...Object.values(PROBE_WCAG).flat()]);
+    assert.ok(reported.size > 20);
+    for (const number of reported) assert.ok(criterionOf(number) !== null, number);
+    assert.deepEqual(criterionOf("1.4.3"), { name: "Contrast (Minimum)", url: "https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html" });
+    assert.equal(criterionOf("9.9.9"), null);
+  });
+
+  it("says what to do about every problem it runs into while using the page", () => {
+    for (const kind of Object.keys(PROBE_WCAG)) {
+      const [finding] = projectFindings([baseResult({ status: "failed", evidence: [{ kind, summary: "x", data: {} }] })]);
+      for (const sentence of [finding?.whyItMatters ?? "", finding?.advice ?? ""]) assert.match(sentence, /^[A-Z].*\.$/, kind);
+      assert.notEqual(finding?.whyItMatters, "This pattern is known to stop some people from reading or operating the page.", kind);
+    }
+  });
+
+  it("keeps the rule's own words when it has none of its own", () => {
+    const [finding] = projectFindings([baseResult({ probeId: "page-axe-scan", status: "failed", evidence: [
+      { kind: "axe-violation", summary: "x", data: { ruleId: "brand-new-rule", help: "Things must be good", selector: "p" } },
+    ] })]);
+    assert.equal(finding?.title, "Things must be good");
   });
 
   it("maps failed interaction probes to confirmed failures", () => {
@@ -64,6 +107,7 @@ describe("projectFindings", () => {
     const findings = projectFindings([failed]);
     assert.equal(findings.length, 1);
     assert.equal(findings[0]?.category, "confirmed-failure");
+    assert.equal(findings[0]?.title, "Keyboard focus can leave this dialog while it is still open");
   });
 
   it("maps observed to observations and untested to not-tested", () => {

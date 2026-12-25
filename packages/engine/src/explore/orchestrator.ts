@@ -98,13 +98,15 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
   const runDir = join(options.runsDir, options.runId);
   await mkdir(runDir, { recursive: true });
   const pageCaptures: NonNullable<ExplorationRun["pageCaptures"]> = [];
+  let pageNumber = 0;
 
   const emit = (
     stage: ExplorationStage,
     status: ExplorationEvent["status"],
     message: string,
+    more: { step?: boolean; screenshot?: string | null } = {},
   ): void => {
-    options.emit?.({ stage, status, message });
+    options.emit?.({ stage, status, message, page: pageNumber, step: false, screenshot: null, ...more });
   };
 
   const checkCancelled = (): void => {
@@ -232,7 +234,27 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
 
     const capturePage = async (pageUrl: string): Promise<void> => {
       const screenshot = await captureScreenshot(page, true);
-      if (screenshot !== null) pageCaptures.push({ pageUrl, screenshot, title: await page.title().catch(() => "") });
+      if (screenshot === null) return;
+      pageCaptures.push({ pageUrl, screenshot, title: await page.title().catch(() => "") });
+      emit(pageNumber === 1 ? "opening" : "exploring", "running", `Opened ${pageUrl}.`, { step: true, screenshot });
+    };
+
+    /** Reports what one tab is doing. A new picture comes with the latest words. */
+    const follow = (stage: ExplorationStage, doing: string): Pick<ProbeContext, "say"> & { shoot: (target: Page) => Promise<string | null> } => {
+      let latest = doing;
+      emit(stage, "running", doing);
+      const say: ProbeContext["say"] = (message, screenshot = null) => {
+        latest = message;
+        emit(stage, "running", message, { step: true, screenshot });
+      };
+      return {
+        say,
+        shoot: async (target) => {
+          const screenshot = await captureScreenshot(target);
+          if (screenshot !== null) say(latest, screenshot);
+          return screenshot;
+        },
+      };
     };
 
     const queue: string[] = [validated.normalizedUrl];
@@ -255,6 +277,7 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
       const pageUrl = queue.shift();
       if (pageUrl === undefined) break;
       const isFirst = pagesVisited.length === 0;
+      pageNumber = pagesVisited.length + 1;
       emit(isFirst ? "opening" : "exploring", "running", isFirst ? `Opening ${pageUrl}.` : `Exploring ${pageUrl}.`);
 
       let responseStatus: number | null = null;
@@ -352,13 +375,12 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
         await practiceTab?.close().catch(() => undefined);
         practiceTab = null;
       };
-      const probeCtx: ProbeContext = {
+      const probeCtx: Omit<ProbeContext, "say" | "captureScreenshot"> = {
         targetId: target.targetId,
         page,
         pageUrl: finalUrl,
         surface,
         maxTabSteps: policy.maxTabStepsPerPage,
-        captureScreenshot: () => captureScreenshot(practiceTab ?? page),
         freshPage: async () => {
           await closePracticeTab();
           practiceTab = await openPracticeTab(context, finalUrl, policy.navigationTimeoutMs);
@@ -373,9 +395,11 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
           checkCancelled();
           if (outOfTime()) break;
           if (!probe.applicable(surface)) continue;
-          emit(probe.id === "page-axe-scan" ? "scanning" : "interacting", "running", probe.doing);
+          const stage = probe === axeProbe ? "scanning" : "interacting";
+          const { say, shoot } = follow(stage, probe.doing);
           try {
-            results.push(...(await probe.execute(probe.pressesControls ? { ...probeCtx, page: await probeCtx.freshPage() } : { ...probeCtx, captureScreenshot: () => captureScreenshot(page) })));
+            const own = probe.pressesControls ? await probeCtx.freshPage() : page;
+            results.push(...(await probe.execute({ ...probeCtx, page: own, say, captureScreenshot: () => shoot(probe.pressesControls ? practiceTab ?? own : page) })));
           } catch (error) {
             if (error instanceof ExplorationCancelledError) throw error;
             limitations.push({
@@ -386,6 +410,7 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
           } finally {
             if (probe.pressesControls) await closePracticeTab();
           }
+          if (stage === "scanning") emit(stage, "passed", "Finished the automated rules.");
         }
         return results;
       };
@@ -394,6 +419,7 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
         runProbes(ALL_PROBES.filter((probe) => !probe.pressesControls)),
         runProbes(ALL_PROBES.filter((probe) => probe.pressesControls)),
       ])).flat();
+      emit("interacting", "passed", "Finished the keyboard checks.");
       probeResults.push(...found);
       const failed = found.filter((result) => result.status === "failed");
 
@@ -404,11 +430,11 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
       total.after = total.before;
       const unfinished: string[] = [];
       if (failed.length > 0 && !outOfTime()) {
-        emit("fixing", "running", "Trying fixes in the browser and checking again.");
+        const { say, shoot } = follow("fixing", "Trying fixes in the browser and checking again.");
         const fixAutomated = async (): Promise<void> => {
           if (rules === undefined) return;
           try {
-            const result = await fixRules({ page, saveImages, checkCancelled, outOfTime });
+            const result = await fixRules({ page, say, saveImages, checkCancelled, outOfTime });
             fixes.set(rules, result.fixes);
             total.before += result.before;
             total.after += result.after;
@@ -421,7 +447,7 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
         };
         const fixBehaviors = async (): Promise<void> => {
           try {
-            const result = await fixBehavior({ ...probeCtx, saveImages }, behaviors);
+            const result = await fixBehavior({ ...probeCtx, say, saveImages, captureScreenshot: () => shoot(practiceTab ?? page) }, behaviors);
             for (const [source, fix] of result.fixes) {
               fixes.set(source, new Map([[source.evidence[0]?.kind ?? "", fix]]));
               total.after -= fix.fixed;
@@ -432,6 +458,7 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
           }
         };
         await Promise.all([fixAutomated(), fixBehaviors()]);
+        emit("fixing", "passed", "Finished trying fixes.");
         if (unfinished.length > 0) {
           limitations.push({ code: "fix-error", message: `Not every fix for ${finalUrl} could be tried out, so some problems are listed without one.`, pageUrl: finalUrl });
           options.onFixError?.(unfinished);

@@ -146,11 +146,14 @@ export const keyboardProbe: AccessibilityProbe = {
       visitedAt.set(stop.id, walk.length);
       walk.push(stop);
       trace.record("tab-step", `Focus moved to ${stop.label}.`);
+      ctx.say(`Pressed Tab: focus moved to ${stop.label}.`);
       if (stop.hasCursor || stop.presses > 1) return;
       if (!stop.outlined) {
         if (pixelChecks >= MAX_PIXEL_CHECKS) return;
         pixelChecks += 1;
         if (!(await focusChangesScreen(page, stop.id))) {
+          const problem = `Nothing on screen showed that ${stop.label} had focus.`;
+          ctx.say(problem);
           const scrollY = stop.box?.scrollY ?? 0;
           if (shotAtScroll?.scrollY !== scrollY && focusShots < MAX_FOCUS_SHOTS) {
             const name = await ctx.captureScreenshot();
@@ -158,7 +161,7 @@ export const keyboardProbe: AccessibilityProbe = {
             shotAtScroll = name === null ? null : { scrollY, name };
           }
           unseen.push({ stop, screenshot: shotAtScroll?.scrollY === scrollY ? shotAtScroll.name : null });
-          trace.record("focus-not-visible", `Nothing on screen showed that ${stop.label} had focus.`);
+          trace.record("focus-not-visible", problem);
         }
       }
       checkedForVisibility += 1;
@@ -185,6 +188,7 @@ export const keyboardProbe: AccessibilityProbe = {
         trace.record("loop-with-exit", `Tab alone did not leave ${names}, but ${wayOut} did.`);
         return;
       }
+      ctx.say(`Focus could not leave ${names}.`);
       const screenshot = await ctx.captureScreenshot();
       const steps = newTraceRecorder(ctx.pageUrl);
       steps.record("walked", `Pressed Tab ${plural(presses, "time")}, up to ${loop[0]?.label ?? names}.`);

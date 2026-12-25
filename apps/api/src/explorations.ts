@@ -28,7 +28,8 @@ import type { ApiLimits } from "./rate-limit.js";
  *   starts a deterministic browser exploration, and returns immediately
  *   with `{ runId, status: "running" }`.
  * - `GET /explorations/:runId` returns the run (partial while running).
- * - `GET /explorations/:runId/events` streams stage events over SSE.
+ * - `GET /explorations/:runId/events` streams each step over SSE, with the
+ *   name of every picture as soon as it is taken, and ends with the scan.
  * - `GET /explorations/:runId/screenshots/:name` serves allow-listed
  *   artifacts only (png/json, no traversal).
  * - `POST /explorations/:runId/cancel` stops future navigation/probes and
@@ -50,6 +51,10 @@ export function setExplorationRunnerForTests(runner: ExplorationRunner | null): 
   explorationRunner = runner ?? ((options) => runExploration(options));
 }
 
+/** The last message of a stream: nothing more will come. */
+const STREAM_END = { done: true } as const;
+type StreamMessage = ExplorationEvent | typeof STREAM_END;
+
 interface ExplorationRecord {
   runId: string;
   entryUrl: string;
@@ -58,7 +63,7 @@ interface ExplorationRecord {
   run: ExplorationRun | null;
   error: string | null;
   events: ExplorationEvent[];
-  listeners: Set<(event: ExplorationEvent) => void>;
+  listeners: Set<(message: StreamMessage) => void>;
   controller: AbortController;
   finishedAt: string | null;
 }
@@ -71,6 +76,13 @@ export function clearExplorationsForTests(): void {
 }
 
 const MAX_CONCURRENT_EXPLORATIONS = 3;
+const MAX_FINISHED_IN_MEMORY = 20;
+
+/** Finished scans can be read from disk again, so only the latest stay in memory. */
+function forgetOldScans(): void {
+  const finished = [...records.values()].filter((record) => record.state !== "RUNNING");
+  for (const { runId } of finished.slice(0, -MAX_FINISHED_IN_MEMORY)) records.delete(runId);
+}
 
 /** Finished evidence remains readable after a service restart. Never resume a lost browser. */
 async function findRecord(runId: string): Promise<ExplorationRecord | undefined> {
@@ -88,6 +100,7 @@ async function findRecord(runId: string): Promise<ExplorationRecord | undefined>
       controller: new AbortController(), finishedAt: run.finishedAt,
     };
     records.set(runId, record);
+    forgetOldScans();
     return record;
   } catch { return undefined; }
 }
@@ -125,19 +138,14 @@ function sanitizeMessage(message: string): string {
   return cleaned.slice(0, 500).trim();
 }
 
-function appendEvent(record: ExplorationRecord, incoming: {
-  stage: ExplorationEvent["stage"];
-  status: ExplorationEvent["status"];
-  message: string;
-}): void {
+function appendEvent(record: ExplorationRecord, incoming: Pick<ExplorationEvent, "stage" | "status" | "message"> & Partial<ExplorationEvent>): void {
   const sequence = record.events.length;
   const candidate = {
+    ...incoming,
     eventId: `${record.runId}-${sequence}`,
     runId: record.runId,
     sequence,
     timestamp: new Date().toISOString(),
-    stage: incoming.stage,
-    status: incoming.status,
     message: sanitizeMessage(incoming.message),
   };
   const parsed = ExplorationEventSchema.safeParse(candidate);
@@ -223,6 +231,10 @@ export function registerExplorationRoutes(app: FastifyInstance, limits: ApiLimit
         record.error = error instanceof Error ? error.message : "Exploration failed.";
         record.finishedAt = new Date().toISOString();
         appendEvent(record, { stage: "done", status: "failed", message: record.error });
+      })
+      .finally(() => {
+        for (const listener of record.listeners) listener(STREAM_END);
+        forgetOldScans();
       });
 
     return reply.status(202).send({ runId, status: "running" });
@@ -250,20 +262,15 @@ export function registerExplorationRoutes(app: FastifyInstance, limits: ApiLimit
       connection: "keep-alive",
       "access-control-allow-origin": "*",
     });
-    for (const event of record.events) {
-      reply.raw.write(`data: ${JSON.stringify(event)}\n\n`);
-    }
-    if (record.state !== "RUNNING") {
-      reply.raw.write(`data: ${JSON.stringify({ done: true })}\n\n`);
-      reply.raw.end();
-      return;
-    }
-    const listener = (event: ExplorationEvent): void => {
-      reply.raw.write(`data: ${JSON.stringify(event)}\n\n`);
+    const send = (message: StreamMessage): void => {
+      reply.raw.write(`data: ${JSON.stringify(message)}\n\n`);
+      if (message === STREAM_END) reply.raw.end();
     };
-    record.listeners.add(listener);
+    for (const event of record.events) send(event);
+    if (record.state !== "RUNNING") return send(STREAM_END);
+    record.listeners.add(send);
     request.raw.on("close", () => {
-      record.listeners.delete(listener);
+      record.listeners.delete(send);
     });
   });
 

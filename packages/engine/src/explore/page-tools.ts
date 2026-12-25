@@ -247,6 +247,7 @@ export function installPageTools(): void {
 
   const openingTag = (el: Element): string => {
     const shallow = el.cloneNode(false) as Element;
+    if (shallow.getAttribute("style") === "") shallow.removeAttribute("style"); // Left behind when a picture was taken.
     return shallow.outerHTML.replace(/<\/[^>]+>$/, "");
   };
 

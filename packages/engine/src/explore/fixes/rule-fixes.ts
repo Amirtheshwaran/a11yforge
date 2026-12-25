@@ -1,9 +1,11 @@
 import type { Page } from "playwright";
-import type { Fix, FixEdit } from "@a11yforge/shared";
+import { wordsForRule, type Fix, type FixEdit } from "@a11yforge/shared";
+import { announcementsOf, withAnnouncement } from "./announced.js";
 import { contrastRatio, nearestPassingColor } from "./color.js";
 import { installFixTools, type FailingNode, type Proposal } from "./in-page.js";
 import { guessLanguage } from "./language.js";
 import { StyleReader, type StyleSource } from "./style-source.js";
+import type { ProbeContext } from "../probes/types.js";
 
 /**
  * Fixes for what the automated rules report.
@@ -15,6 +17,7 @@ import { StyleReader, type StyleSource } from "./style-source.js";
 
 export interface FixContext {
   page: Page;
+  say: ProbeContext["say"];
   /** Saves a before and after picture, and returns their names. */
   saveImages: (before: Buffer, after: Buffer) => Promise<Fix["images"]>;
   checkCancelled: () => void;
@@ -29,35 +32,6 @@ export interface RuleFixes {
   after: number;
 }
 
-const SUMMARIES: Record<string, string> = {
-  "image-alt": "Describe each picture in its alt text.",
-  "input-image-alt": "Describe the picture button in its alt text.",
-  "area-alt": "Give each clickable part of the picture an alt text.",
-  "image-redundant-alt": "Leave the alt text empty, because the words next to the picture already say it.",
-  "button-name": "Give the button a name that a screen reader can say.",
-  "link-name": "Give the link a name that says where it goes.",
-  label: "Connect each field to its label.",
-  "select-name": "Connect each drop-down to its label.",
-  "aria-input-field-name": "Connect each field to its label.",
-  "aria-dialog-name": "Name the dialog after its own heading.",
-  "html-has-lang": "Say which language the page is written in.",
-  "html-lang-valid": "Use a language code that exists.",
-  "document-title": "Give the page a title.",
-  "frame-title": "Give the embedded page a title.",
-  "meta-viewport": "Let people zoom in.",
-  "meta-viewport-large": "Let people zoom in as far as they need.",
-  tabindex: "Let Tab follow the order of the page.",
-  "scrollable-region-focusable": "Let Tab reach the area that scrolls, so arrow keys can scroll it.",
-  "aria-hidden-focus": "Keep Tab out of content that is hidden from screen readers.",
-  "link-in-text-block": "Underline links inside text, so color is not the only sign.",
-  "label-content-name-mismatch": "Start the name with the words people see.",
-  "autocomplete-valid": "Use an autofill value that browsers understand.",
-  "landmark-one-main": "Mark the main content, so people can jump straight to it.",
-  "page-has-heading-one": "Make the page's main title a level 1 heading.",
-  "heading-order": "Use the next heading level, without skipping one.",
-};
-const summaryFor = (rule: string): string => SUMMARIES[rule]
-  ?? (/^aria-|role/.test(rule) ? "Remove the ARIA code that does not apply here." : /-name$|-alt$/.test(rule) ? "Give it a name that a screen reader can say." : "Change the code as shown.");
 
 const keyOf = (node: { rule: string; id: number }): string => `${node.rule}:${node.id}`;
 /** Rules about the page as a whole, where one element's change shows up on another. */
@@ -200,6 +174,11 @@ export async function closeUp(page: Page, id: number): Promise<Buffer | null> {
   return page.screenshot({ clip: { x, y, width, height }, animations: "disabled", caret: "hide", timeout: 5000 }).catch(() => null);
 }
 
+/** Tells the visitor that a fix worked. */
+export function announce(ctx: Pick<ProbeContext, "say">, fix: Fix): void {
+  if (fix.edits.length > 0 || fix.code !== "") ctx.say(`${fix.status === "proven" ? "Works" : "Helps"}: ${fix.summary}`, fix.images?.after);
+}
+
 const MAX_EDITS = 25;
 const MAX_ROUNDS = 4;
 
@@ -246,6 +225,9 @@ export async function fixRules(ctx: FixContext): Promise<RuleFixes> {
   const first = await look(page).catch(() => null);
   await page.waitForTimeout(150);
   const second = first === null ? null : await look(page).catch(() => null);
+  const named = [...new Set(silent.filter(({ words }) => words !== null).map(({ rule }) => rule))]
+    .flatMap((rule) => silent.filter((proposal) => proposal.rule === rule).slice(0, MAX_EDITS).map(({ id }) => id));
+  const heardBefore = await announcementsOf(page, named);
   const makeChanges = (list: Proposal[]): Promise<void> => page.evaluate((all) => {
     for (const proposal of all) window.__a11yforgeFixes.apply(proposal);
   }, list);
@@ -338,6 +320,7 @@ export async function fixRules(ctx: FixContext): Promise<RuleFixes> {
   }
   if (!settled) return nothing;
 
+  const heardAfter = await announcementsOf(page, named);
   const left = new Set(now.map(keyOf));
   // An element that left the page by itself was not fixed.
   const present = new Set(await page.evaluate((ids) => ids.filter((id) => window.__a11yforge.byId(id) !== null), baseline.map((node) => node.id)));
@@ -358,17 +341,17 @@ export async function fixRules(ctx: FixContext): Promise<RuleFixes> {
       });
       continue;
     }
-    const shown = await page.evaluate((list) => list.flatMap((proposal) => window.__a11yforgeFixes.show(proposal)), own.slice(0, MAX_EDITS));
+    const shown = await page.evaluate((list) => list.map((proposal) => ({ id: proposal.id, edits: window.__a11yforgeFixes.show(proposal) })), own.slice(0, MAX_EDITS));
     const edits: FixEdit[] = [
-      ...new Map(shown.map((edit) => [`${edit.selector} ${edit.after}`, edit])).values(),
+      ...new Map(shown.flatMap(({ id, edits: changed }) => withAnnouncement(changed, heardBefore.get(id), heardAfter.get(id))).map((edit) => [`${edit.selector} ${edit.after}`, edit])).values(),
       ...ownStyles.map((style) => ({
-        selector: style.selector, before: style.replaces ? `${style.selector} { ${style.was}; }` : "", after: `${style.selector} { ${style.declaration}; }`, words: null,
+        selector: style.selector, before: style.replaces ? `${style.selector} { ${style.was}; }` : "", after: `${style.selector} { ${style.declaration}; }`, words: null, heard: null,
       })),
     ].slice(0, MAX_EDITS);
     const source = ownStyles.find((style) => style.source !== null)?.source ?? null;
     fixes.set(rule, {
       status: fixed === total ? "proven" : "partial",
-      summary: rule === "color-contrast" ? colorSummary(ownStyles, own, all) : summaryFor(rule),
+      summary: rule === "color-contrast" ? colorSummary(ownStyles, own, all) : wordsForRule(rule, total)?.advice ?? "Change the code as shown.",
       edits,
       code: ownStyles.map(cssOf).join("\n\n"),
       language: "css",
@@ -393,6 +376,7 @@ export async function fixRules(ctx: FixContext): Promise<RuleFixes> {
     const after = await closeUp(page, id);
     if (after !== null && !after.equals(before)) fix.images = await ctx.saveImages(before, after);
   }
+  for (const fix of fixes.values()) announce(ctx, fix);
   return { fixes, before: baseline.length, after: baseline.filter((node) => left.has(keyOf(node))).length };
 }
 

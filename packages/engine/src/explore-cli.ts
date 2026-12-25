@@ -50,7 +50,7 @@ async function main(): Promise<void> {
     runsDir,
     allowPrivate,
     emit: (event) => {
-      console.log(`[${event.stage}] ${event.message}`);
+      if (!event.step) console.log(`[${event.stage}] ${event.message}`);
     },
   });
 

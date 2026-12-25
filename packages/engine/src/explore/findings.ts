@@ -1,4 +1,4 @@
-import type { ElementHighlight, ExplorationFinding, FindingCategory, Fix, ProbeResult } from "@a11yforge/shared";
+import { wordsForBehavior, wordsForRule, type ElementHighlight, type ExplorationFinding, type FindingCategory, type Fix, type ProbeResult } from "@a11yforge/shared";
 import type { MeasuredBox } from "./page-tools.js";
 
 /**
@@ -9,7 +9,7 @@ import type { MeasuredBox } from "./page-tools.js";
  */
 
 /** Success criteria each behavior check covers. Automated rules carry their own. */
-const PROBE_WCAG: Record<string, string[]> = {
+export const PROBE_WCAG: Record<string, string[]> = {
   "keyboard-trap": ["2.1.2"],
   "focus-not-visible": ["2.4.7"],
   "unreachable-control": ["2.1.1"],
@@ -22,19 +22,6 @@ const PROBE_WCAG: Record<string, string[]> = {
   "expanded-state-wrong": ["4.1.2"],
 };
 
-const WHY_IT_MATTERS: Record<string, string> = {
-  "keyboard-trap": "People who cannot use a mouse are stuck at this point. Their only way out is to reload or leave the page.",
-  "focus-not-visible": "Keyboard focus is the mouse pointer of people who do not use a mouse. When it cannot be seen, they have to guess what Enter will press.",
-  "unreachable-control": "For people who use a keyboard, a switch or voice control, a control that takes no focus does not exist.",
-  "mouse-only-control": "People who cannot use a mouse can get to this control, but pressing it does nothing.",
-  "tabs-not-reachable": "Content behind a tab that no key can reach is hidden from everyone who does not use a mouse.",
-  "dialog-focus-escape": "Keyboard users can press things on a page they cannot see, and screen reader users lose track of what they were doing.",
-  "dialog-focus-lost": "Losing your place after every dialog makes a page very slow to use with a keyboard or screen reader.",
-  "dialog-missing-name": "Screen reader users are moved into the dialog without hearing what it is about.",
-  "tab-missing-name": "Screen reader users cannot tell the tabs apart.",
-  "expanded-state-wrong": "Screen reader users are told that nothing opened, so they do not go looking for the new content.",
-  "axe-violation": "Automated checks flag patterns known to block real people: missing names, broken relationships and unreadable contrast.",
-};
 const GENERIC_WHY = "This pattern is known to stop some people from reading or operating the page.";
 
 function impactSeverity(impact: unknown): ExplorationFinding["severity"] {
@@ -80,14 +67,15 @@ function projectAxeRule(result: ProbeResult, ruleId: string, index: number): Exp
   const help = typeof first["help"] === "string" ? first["help"] : ruleId;
   const helpUrl = typeof first["helpUrl"] === "string" ? first["helpUrl"] : "";
   const selectors = nodes.map((entry) => (entry.data["selector"] as string) || "the page");
+  const words = wordsForRule(ruleId, nodes.length) ?? { title: help, why: GENERIC_WHY, advice: "" };
   return {
     findingId: `${result.probeId}-${ruleId}-${index}`,
     category: "automated-finding",
-    title: help,
+    title: words.title,
     whatHappened:
       `An automated accessibility check (${ruleId}) failed on ${nodes.length} ${nodes.length === 1 ? "element" : "elements"}` +
       `${selectors[0] === "the page" ? "" : `, including ${selectors.slice(0, 3).join(", ")}`}.`,
-    whyItMatters: WHY_IT_MATTERS["axe-violation"] ?? GENERIC_WHY,
+    whyItMatters: words.why,
     howReproduced: [
       `Opened ${result.pageUrl} in a real browser.`,
       `Ran the automated "${ruleId}" check inside the page.`,
@@ -102,18 +90,20 @@ function projectAxeRule(result: ProbeResult, ruleId: string, index: number): Exp
     problem: ruleId,
     affected: nodes.length,
     wcag: criteriaOf(first["tags"]),
+    advice: words.advice,
     fix: null,
   };
 }
 
 function projectSingle(result: ProbeResult, category: FindingCategory, index: number): ExplorationFinding {
   const kind = result.evidence[0]?.kind ?? "";
+  const words = wordsForBehavior(kind) ?? { why: GENERIC_WHY, advice: "" };
   return {
     findingId: `${result.probeId}-${index}`,
     category,
-    title: result.title,
+    title: result.title.replace(/\.$/, ""),
     whatHappened: result.humanSummary,
-    whyItMatters: WHY_IT_MATTERS[kind] ?? GENERIC_WHY,
+    whyItMatters: words.why,
     howReproduced: traceToSteps(result.pageUrl, result),
     pageUrl: result.pageUrl,
     severity: result.severity,
@@ -124,6 +114,7 @@ function projectSingle(result: ProbeResult, category: FindingCategory, index: nu
     problem: kind,
     affected: affectedBy(result),
     wcag: PROBE_WCAG[kind] ?? [],
+    advice: words.advice,
     fix: null,
   };
 }
