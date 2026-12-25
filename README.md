@@ -27,7 +27,9 @@ None of this uses an AI model.
 
 ## Run it
 
-You need [Node](https://nodejs.org) 22.18 or newer, [pnpm](https://pnpm.io/installation) 10 and [Git](https://git-scm.com).
+**Without installing anything:** [open it in GitHub Codespaces](https://codespaces.new/Amirtheshwaran/a11yforge) and click "Create codespace". You need a GitHub account, which has [free hours for this every month](https://docs.github.com/en/billing/concepts/product-billing/github-codespaces). The first start takes a few minutes. Then the app opens in a new tab. If it does not, click the address of port 3000 under "Ports".
+
+**On your own computer** you need [Node](https://nodejs.org) 22.18 or newer, [pnpm](https://pnpm.io/installation) 10 and [Git](https://git-scm.com).
 
 ```sh
 git clone https://github.com/Amirtheshwaran/a11yforge.git
@@ -40,14 +42,14 @@ pnpm start
 
 Then open [localhost:3000](http://localhost:3000) and enter the address of a website.
 
-Or with [Docker](https://www.docker.com), in the same folder:
+**With [Docker](https://www.docker.com)**, in the same folder:
 
 ```sh
 docker build -t a11yforge .
 docker run -p 3000:3000 a11yforge
 ```
 
-To check a website that only runs on your own computer, copy `.env.example` to `.env` and set `A11YFORGE_ALLOW_PRIVATE_TARGETS=true`. That file explains all the other settings too.
+To check a website that only runs on your own computer, start the app there without Docker. Before that, copy `.env.example` to `.env` and set `A11YFORGE_ALLOW_PRIVATE_TARGETS=true`. That file explains all the other settings too.
 
 ### On the command line
 
@@ -78,7 +80,7 @@ The code that runs a repair was rewritten after the recording. Since then it was
 ## What it cannot do
 
 - It finds many problems, but not all. A clean result does not prove that a site is accessible. Whether the words make sense and tasks can be finished, only people can tell.
-- It cannot get past a login, a CAPTCHA or a block against automated browsers. It says so when that happens.
+- It does not sign in, and it cannot get past a CAPTCHA or a block against automated browsers. It says so when that happens.
 - Fixes are tested on the page. The patch for the code is not built or run, so review it like any other change.
 - Some names and descriptions are guesses, for example from the name of a picture's file. They are marked, so that a person can check them.
 - The AI repair only changes the practice shop.

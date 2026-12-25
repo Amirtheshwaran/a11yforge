@@ -1,0 +1,12 @@
+// Runs the app in GitHub Codespaces, so that nobody has to install anything.
+// It is the same image as everywhere else, and starts with the codespace.
+{
+  "name": "A11yForge",
+  "build": { "dockerfile": "../Dockerfile", "context": ".." },
+  "overrideCommand": false,
+  "forwardPorts": [3000],
+  "portsAttributes": {
+    "3000": { "label": "A11yForge", "onAutoForward": "openBrowser" }
+  },
+  "otherPortsAttributes": { "onAutoForward": "ignore" }
+}

@@ -48,7 +48,7 @@ export function SiteCheckForm({ initialUrl = "", label }: { initialUrl?: string;
 export function SiteCheck({ title, text }: { title: string; text: string }): React.JSX.Element {
   return <section id="check-site" className="site-check-section" aria-labelledby="check-site-title">
     <h2 id="check-site-title">{title}</h2>
-    <p>{STATIC_DEMO ? "Checking a site needs a real browser on a server, which this copy does not have. It takes a few minutes to run A11yForge on your own machine." : text}</p>
-    {STATIC_DEMO ? <p><a href={RUN_LOCALLY_URL}>How to run it</a></p> : <SiteCheckForm label="Your website's address" />}
+    <p>{STATIC_DEMO ? "Checking a site needs a real browser on a server, which this copy does not have. It takes a few minutes to start your own, and you do not have to install anything." : text}</p>
+    {STATIC_DEMO ? <p><a href={RUN_LOCALLY_URL}>How to start it</a></p> : <SiteCheckForm label="Your website's address" />}
   </section>;
 }

@@ -19,7 +19,7 @@ export default function Home(): React.JSX.Element {
         <p className="home-lead">A11yForge uses your site with a keyboard and checks what a screen reader is told. Then it tests fixes right on the page.</p>
         <div id="check-site" className="home-start">
           {STATIC_DEMO
-            ? <><Link className="solid-button" href="/explore/example">See a finished check</Link><p>This copy has no server, so it cannot check your site. <a href={RUN_LOCALLY_URL}>Run A11yForge yourself</a> to do that.</p></>
+            ? <><Link className="solid-button" href="/explore/example">See a finished check</Link><p>This copy has no server, so it cannot check your site. <a href={RUN_LOCALLY_URL}>Start your own</a> to do that. You do not have to install anything.</p></>
             : <SiteCheckForm label="Your website’s address" />}
         </div>
         <p className="home-links">{!STATIC_DEMO && <Link href="/explore/example">See a finished check</Link>}<Link href="/console">Watch a recorded AI repair</Link></p>

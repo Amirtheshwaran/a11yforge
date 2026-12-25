@@ -15,6 +15,10 @@ How A11yForge decides what is a problem, which fixes work, and which change of a
 | Menus and sections (`disclosure-probe.ts`) | Controls that open something for the mouse but not for Enter or Space, and ones that do not tell screen readers that they opened. |
 | Tabs (`tabs-probe.ts`) | Tabs without a name, and tabs that neither Tab nor the arrow keys get to. |
 
+The site is where the typed address leads, for example from `site.com` to `www.site.com`. Links in its menu and content are followed first, then the others, and the same page in another language last. Links that lead to other websites are not followed. A sign-in page is checked like any other, but nothing behind it.
+
+A page that answers with an error is not checked, and neither is one that only turns automated browsers away. Some of those answer as if all was well, so they are recognized by the few words on them, and the results quote these (`unavailable.ts`).
+
 Whether focus can be seen is decided with pictures of the screen, with and without focus on a control (`focus-visibility.ts`). What moves by itself, such as a slideshow, does not count.
 
 Everything that has to press something happens in a practice tab, which cannot send data or leave the page (`practice-tab.ts`). Buttons that submit, or whose words suggest a purchase, a message or a deletion, are never pressed.
