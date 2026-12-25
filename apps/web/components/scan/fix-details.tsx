@@ -37,7 +37,7 @@ export function FixDetails({ run, problem, report, heading: Heading, showPlaces 
       <Heading>Why it matters</Heading>
       <p>{problem.why}</p>
     </div>
-    <Places places={places} />
+    <Places places={places} affected={problem.affected} />
     <div className="fix-main">
       <Heading>What to do</Heading>
       <p className="fix-summary">{fix?.summary ?? problem.advice}</p>

@@ -72,6 +72,41 @@ describe("page tools", () => {
     assert.equal(names.length, 4);
   });
 
+  it("measures only the part of an element that is on show", async () => {
+    await show(`<style>div, i { margin: 0; padding: 0; } .slides { width: 200px; height: 100px; overflow: hidden; } .slides > * { height: 100px; }</style>
+      <div class="slides"><div data-size="200x100">1</div><div data-size="none">2</div></div>
+      <div class="slides"><div data-size="200x40" style="margin-top: 60px">Half</div></div>
+      <div class="slides" style="height: 0"><div data-size="none">Closed</div></div>
+      <div class="slides"><div data-size="300x100" style="position: absolute; width: 300px">Not placed in it</div></div>
+      <div class="slides" style="position: relative"><div data-size="200x100" style="position: absolute; width: 300px">Placed in it</div></div>
+      <div class="slides"><div data-size="300x100" style="position: fixed; width: 300px">Not placed in it either</div></div>
+      <span style="overflow: hidden"><i data-size="300x50" style="display: inline-block; width: 300px; height: 50px">Lines of text cut nothing off</i></span>`);
+    const sizes = await page.evaluate(() => Array.from(document.querySelectorAll("[data-size]"), (el) => {
+      const box = window.__a11yforge.boxOf(el);
+      return [el.textContent, el.getAttribute("data-size"), box === null ? "none" : `${box.width}x${box.height}`];
+    }));
+    for (const [words, expected, actual] of sizes) assert.equal(actual, expected, words ?? "");
+    assert.equal(sizes.length, 8);
+  });
+
+  it("brings a slide into view, and puts everything back", async () => {
+    await show(`<div style="height: 2000px"></div><div id="slides" style="width: 200px; height: 100px; overflow: hidden"><div style="height: 100px">1</div><div id="second" style="height: 100px">2</div></div><div style="height: 2000px"></div>`);
+    const seen = await page.evaluate(() => {
+      const tools = window.__a11yforge;
+      const [slides, second] = [document.querySelector("#slides")!, document.querySelector("#second")!];
+      const places = (): number[] => [window.scrollY, slides.scrollTop];
+      window.scrollTo(0, 30);
+      const [before, hidden] = [places(), tools.boxOf(second)];
+      tools.bringIntoView(second);
+      tools.bringIntoView(slides.firstElementChild!);
+      tools.bringIntoView(second);
+      const shown = tools.boxOf(second);
+      tools.scrollBack();
+      return { before, hidden, height: shown?.height, after: places() };
+    });
+    assert.deepEqual(seen, { before: [30, 0], hidden: null, height: 100, after: [30, 0] });
+  });
+
   it("tells what is around an element", async () => {
     await show(`<style>.x { color: red }</style><div id="list" class="card  big"><h2>Buttons</h2><script>let a;</script><p><button></button></p><p>After it come <b>more</b> words</p></div>`);
     const [button, card] = await page.evaluate(() => ["button", "#list"].map((selector) => window.__a11yforge.aroundOf(document.querySelector(selector)!)));

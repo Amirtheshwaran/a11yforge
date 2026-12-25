@@ -55,7 +55,11 @@ export interface PageTools {
   attributesOf: (el: Element) => Record<string, string>;
   /** What helps to find the element in the source code when its own tag says little. */
   aroundOf: (el: Element) => Surroundings;
+  /** Where the part of an element that is on show is. Null when nothing of it is, like a slide that has moved on. */
   boxOf: (el: Element) => MeasuredBox | null;
+  /** Scrolls the page, and everything around the element, until it is in the middle. `scrollBack` undoes that. */
+  bringIntoView: (el: Element) => void;
+  scrollBack: () => void;
   describe: (el: Element) => ElementFacts;
   /** The focused element, looking inside open shadow roots. */
   activeElement: () => Element | null;
@@ -261,17 +265,49 @@ export function installPageTools(): void {
 
   const boxOf = (el: Element): MeasuredBox | null => {
     const rect = rectOf(el);
-    let x = 0;
-    let y = 0;
-    for (let view = el.ownerDocument.defaultView; view !== null && view !== window; view = view.parent as typeof view) {
-      const frame = view.frameElement?.getBoundingClientRect();
-      x += frame?.x ?? 0;
-      y += frame?.y ?? 0;
+    if (rect === null) return null;
+    let { left, top, right, bottom } = rect;
+    const cutOff = (frame: Pick<DOMRect, "left" | "top" | "right" | "bottom">, style: Pick<CSSStyleDeclaration, "overflowX" | "overflowY">): void => {
+      if (style.overflowX !== "visible") [left, right] = [Math.max(left, frame.left), Math.min(right, frame.right)];
+      if (style.overflowY !== "visible") [top, bottom] = [Math.max(top, frame.top), Math.min(bottom, frame.bottom)];
+    };
+    for (let inner: Element | null = el; inner !== null;) {
+      const { body, documentElement } = inner.ownerDocument;
+      const view: Window | null = inner.ownerDocument.defaultView;
+      let { position } = getComputedStyle(inner);
+      for (let node = parentOf(inner); node !== null && node !== body && node !== documentElement; node = parentOf(node)) {
+        const style = getComputedStyle(node);
+        const holdsAll = [style.transform, style.perspective, style.filter].some((value) => value !== "none") || /transform|perspective|filter/.test(style.willChange);
+        // What has a place of its own is only cut off by the boxes that it is placed in.
+        if (!holdsAll && (position === "fixed" || (position === "absolute" && style.position === "static"))) continue;
+        if (!["inline", "contents"].includes(style.display)) cutOff(node.getBoundingClientRect(), style);
+        ({ position } = style);
+      }
+      const frame: Element | null = view === null || view === window ? null : view.frameElement;
+      if (view !== null && frame !== null) {
+        cutOff({ left: 0, top: 0, right: view.innerWidth, bottom: view.innerHeight }, { overflowX: "hidden", overflowY: "hidden" });
+        const { x, y } = frame.getBoundingClientRect();
+        [left, right, top, bottom] = [left + x + frame.clientLeft, right + x + frame.clientLeft, top + y + frame.clientTop, bottom + y + frame.clientTop];
+      }
+      inner = frame;
     }
-    return rect === null ? null : {
-      x: rect.x + x, y: rect.y + y, width: rect.width, height: rect.height,
+    return right - left < Math.min(1, rect.width) || bottom - top < Math.min(1, rect.height) ? null : {
+      x: left, y: top, width: right - left, height: bottom - top,
       viewportWidth: window.innerWidth, viewportHeight: window.innerHeight, scrollY: window.scrollY,
     };
+  };
+
+  /** How far everything was scrolled before `bringIntoView` moved it. */
+  const scrolledFrom = new Map<Element, { left: number; top: number }>();
+  const bringIntoView = (el: Element): void => {
+    for (let node: Element | null = el; node !== null; node = parentOf(node) ?? node.ownerDocument.defaultView?.frameElement ?? null) {
+      if (!scrolledFrom.has(node)) scrolledFrom.set(node, { left: node.scrollLeft, top: node.scrollTop });
+    }
+    el.scrollIntoView({ block: "center", behavior: "instant" });
+  };
+  const scrollBack = (): void => {
+    for (const [node, { left, top }] of scrolledFrom) if (node.scrollLeft !== left || node.scrollTop !== top) node.scrollTo({ left, top, behavior: "instant" });
+    scrolledFrom.clear();
   };
 
   const attributesOf = (el: Element): Record<string, string> =>
@@ -399,7 +435,7 @@ export function installPageTools(): void {
   Object.defineProperty(window, "__a11yforge", {
     value: {
       idOf, byId, selectorOf, find, roleOf, nameOf, explicitNameOf, textOf,
-      isRendered, contains, openingTag, tagOf, attributesOf, aroundOf, boxOf, describe, activeElement, tabStops, queryAll, openDialogs, isModal, isFalseAlarm,
+      isRendered, contains, openingTag, tagOf, attributesOf, aroundOf, boxOf, bringIntoView, scrollBack, describe, activeElement, tabStops, queryAll, openDialogs, isModal, isFalseAlarm,
     } satisfies PageTools,
     enumerable: false,
   });

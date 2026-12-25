@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { ExplorationFindingSchema } from "@a11yforge/shared";
-import { checksOf, headlineOf, kindOf, limitsOf, noteOf, pageNameOf, placesOf, problemsOf, showcasesOf, statusTextOf } from "./lib/problems.ts";
+import { checksOf, headlineOf, kindOf, limitsOf, noteOf, pageNameOf, placesOf, problemsOf, showcasesOf, statusTextOf, unseenNote } from "./lib/problems.ts";
 
 const SITE = "https://shop.test";
 const BOX = { screenshot: "one.png", x: 10, y: 10, width: 50, height: 20, viewportWidth: 1280, viewportHeight: 720, label: "image", selector: "img" };
@@ -127,8 +127,8 @@ describe("the note about new words", () => {
   const words = (text, guessed) => noteOf({ words: { text, from: "the words next to it", guessed } });
 
   it("asks a person to check a guess, and only says where the rest comes from", () => {
-    assert.deepEqual(words("Search", true), { text: 'Check these words: "Search" is a guess, taken from the words next to it.', check: true });
-    assert.deepEqual(words("Search", false), { text: 'The words "Search" come from the words next to it.', check: false });
+    assert.deepEqual(words("Search", true), { text: 'Please check: "Search" is a guess, taken from the words next to it.', check: true });
+    assert.deepEqual(words("Search", false), { text: '"Search" is taken from the words next to it.', check: false });
     assert.equal(noteOf({ words: null }), null);
   });
 
@@ -209,6 +209,14 @@ describe("text whose contrast could not be measured", () => {
     assert.deepEqual(limitsOf({ limitations: [one] }), [{ text: one.message, pages: [] }]);
     const [both, ...rest] = limitsOf({ limitations: [one, two] });
     assert.deepEqual([both.text, both.pages, rest], ["The contrast of some text could not be measured on 2 pages, because there is more than a plain color behind it. Look at it yourself.", [one.pageUrl, two.pageUrl], []]);
+  });
+});
+
+describe("places that are in no picture", () => {
+  it("are counted, unless there is no picture at all", () => {
+    assert.equal(unseenNote(4, 2), "2 more places could not be shown in a picture.");
+    assert.equal(unseenNote(4, 3), "1 more place could not be shown in a picture.");
+    assert.deepEqual([unseenNote(4, 4), unseenNote(4, 0)], [null, null]);
   });
 });
 

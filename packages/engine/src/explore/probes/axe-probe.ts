@@ -67,6 +67,38 @@ function wordsForUndecided({ rule, help, count, texts }: Undecided): string {
   return `Maybe ${title.charAt(0).toLowerCase()}${title.slice(1)}. The automated rules could not decide that, so look at ${them} yourself.`;
 }
 
+/** Runs inside the page: where the elements are now. */
+function placesOf(selectors: string[]): (ElementFacts["box"])[] {
+  const tools = window.__a11yforge;
+  return selectors.map((selector) => {
+    const el = tools.find(selector);
+    return el === null ? null : tools.boxOf(el);
+  });
+}
+
+type Box = ElementFacts["box"];
+
+const isSamePlace = (a: Box, b: Box): boolean => a !== null && b !== null
+  && [a.x - b.x, a.y - b.y, a.width - b.width, a.height - b.height, a.scrollY - b.scrollY].every((difference) => Math.abs(difference) < 2);
+
+/** Takes a picture, and says where the elements are on it. What moved in the meantime has no place. */
+async function photograph(ctx: ProbeContext, selectors: string[]): Promise<{ name: string | null; facts: (ElementFacts | null)[] }> {
+  const { page } = ctx;
+  const facts = await page.evaluate(describeSelectors, selectors).catch(() => selectors.map(() => null));
+  const name = await ctx.captureScreenshot();
+  const after = await page.evaluate(placesOf, selectors).catch((): Box[] => []);
+  return { name, facts: facts.map((fact, index) => (fact === null || isSamePlace(fact.box, after[index] ?? null) ? fact : { ...fact, box: null })) };
+}
+
+/** Runs inside the page: whether an element can be seen after everything around it was scrolled. */
+function bringIntoView(id: number): boolean {
+  const tools = window.__a11yforge;
+  const el = tools.byId(id);
+  if (el === null) return false;
+  tools.bringIntoView(el);
+  return tools.boxOf(el) !== null;
+}
+
 /** Extra captures for problems further down the page, so one probe cannot use up every screenshot. */
 const MAX_SCROLLED_SHOTS = 4;
 
@@ -107,7 +139,8 @@ export const axeProbe: AccessibilityProbe = {
       axeResults, pageUrl: ctx.pageUrl, scanId: `${ctx.targetId}-axe`, startedAt, completedAt: new Date().toISOString(),
     });
 
-    const screenshot = await ctx.captureScreenshot();
+    const selectors = [...new Set(scan.findings.map((finding) => finding.selector))];
+    const { name: screenshot, facts } = await photograph(ctx, selectors);
     const screenshots = screenshot === null ? [] : [screenshot];
     if (scan.findings.length === 0) {
       return [buildProbeResult(ctx, {
@@ -121,28 +154,24 @@ export const axeProbe: AccessibilityProbe = {
       })];
     }
 
-    const selectors = [...new Set(scan.findings.map((finding) => finding.selector))];
-    const facts = await page.evaluate(describeSelectors, selectors).catch(() => selectors.map(() => null));
     const factsOf = new Map(selectors.map((selector, index) => [selector, facts[index] ?? null]));
     const shotOf = new Map<string, string>();
-    // A box outside the first screen cannot be pointed at on the first capture:
-    // scroll to it, capture that screen, and measure everything on it again.
-    const fits = (box: ElementFacts["box"]): boolean => box !== null && box.y >= 0 && box.x >= 0
+    // What the first picture does not show cannot be pointed at there: scroll to
+    // it, take another one, and measure everything on it again.
+    const fits = (box: Box): boolean => box !== null && box.y >= 0 && box.x >= 0
       && box.y + box.height <= box.viewportHeight && box.x + box.width <= box.viewportWidth;
-    const start = await page.evaluate(() => ({ x: window.scrollX, y: window.scrollY }));
     let extra = 0;
     try {
       for (const selector of selectors.slice(0, 50)) {
         ctx.checkCancelled();
         const known = factsOf.get(selector) ?? null;
-        if (known === null || known.box === null || fits(known.box) || shotOf.has(selector)) continue;
+        if (known === null || fits(known.box) || shotOf.has(selector)) continue;
         if (extra >= MAX_SCROLLED_SHOTS) break;
-        await page.evaluate((id) => window.__a11yforge.byId(id)?.scrollIntoView({ block: "center", behavior: "instant" }), known.id);
-        const name = await ctx.captureScreenshot();
+        if (!await page.evaluate(bringIntoView, known.id)) continue;
+        const { name, facts: measured } = await photograph(ctx, selectors);
         if (name === null) break;
         extra += 1;
         screenshots.push(name);
-        const measured = await page.evaluate(describeSelectors, selectors);
         for (const [index, other] of selectors.entries()) {
           const now = measured[index] ?? null;
           if (now === null || shotOf.has(other) || fits(factsOf.get(other)?.box ?? null) || !fits(now.box)) continue;
@@ -151,7 +180,7 @@ export const axeProbe: AccessibilityProbe = {
         }
       }
     } finally {
-      await page.evaluate(({ x, y }) => window.scrollTo({ left: x, top: y, behavior: "instant" }), start);
+      await page.evaluate(() => window.__a11yforge.scrollBack());
     }
 
     const rules = new Set(scan.findings.map((finding) => finding.ruleId));

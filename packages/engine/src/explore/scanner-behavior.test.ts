@@ -1,8 +1,13 @@
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { decodePng } from "./pixels.js";
 import { findingFor, openTestSite, pageOf, problemsOf, type TestSite } from "./test-support.js";
 
 /** What the scanner says about real pages, checked in a real browser. */
+
+const CLEAR = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
 
 const PAGES = {
   "/dead-links": pageOf(`<a href="/gone-1">Old page</a> <a href="/gone-2">Older page</a> <a href="/unlabelled-field">Real page</a>`),
@@ -43,6 +48,9 @@ const PAGES = {
     </script>`),
   "/strict-csp": { html: pageOf(`<button type="button"></button>`), headers: { "content-security-policy": "default-src 'self'; script-src 'self'" } },
   "/same-names": pageOf(`<ul>${Array.from({ length: 14 }, (_, i) => `<li><a href="#story-${i}">Read more</a></li>`).join("")}</ul>`),
+  "/slides": pageOf(`<style>img { display: block; width: 300px; height: 100px; }</style>
+    <div style="width: 300px; height: 100px; overflow: hidden; position: relative">${["#ff0000", "#0000ff"].map((color) => `<img src="${CLEAR}" style="background: ${color}">`).join("")}
+      <img src="${CLEAR}" style="position: absolute; left: -400px; top: 0; background: #00ff00"></div>`),
   "/unlabelled-field": pageOf(`<input type="text">`),
   "/undecided": pageOf(`<div style="background: linear-gradient(#fff, #000)"><p style="color: #777">Words on a gradient</p><p style="color: #888">More of them</p><p style="color: #777">x</p></div>
     <video src="/clip.mp4" width="320" height="180" controls aria-label="Clip"></video>
@@ -128,6 +136,17 @@ describe("what the scanner reports about real pages", { concurrency: 4 }, () => 
     assert.ok(said.includes("An embedded part could not be checked."), said.join("\n"));
     const rules = run.probeResults.find(({ probeId }) => probeId === "page-axe-scan");
     assert.doesNotMatch(rules?.humanSummary ?? "", /every automated rule/i);
+  });
+
+  it("outlines each picture where it really is, and nothing where it is not", async () => {
+    const run = await site.scan("/slides");
+    const boxes = run.findings.filter((finding) => finding.problem === "image-alt").flatMap((finding) => finding.highlights);
+    const colors = await Promise.all(boxes.map(async ({ x, y, width, height, screenshot }) => {
+      const picture = decodePng(await readFile(join(site.runsDir, run.runId, screenshot)));
+      const start = Math.round(y + height / 2) * picture.stride + Math.round(x + width / 2) * (picture.stride / picture.width);
+      return [...picture.data.subarray(start, start + 3)].join();
+    }));
+    assert.deepEqual(colors.sort(), ["0,0,255", "255,0,0"], "the third one is to the left of what can be scrolled to");
   });
 
   it("does not let dead links use up the pages it may test", async () => {

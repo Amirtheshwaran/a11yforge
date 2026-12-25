@@ -170,6 +170,7 @@ ins.code-line mark { background: #a1c5a73d; }
 .places-outline { position: absolute; outline: calc(2.5px / var(--scale)) solid var(--amber); outline-offset: calc(3px / var(--scale)); box-shadow: 0 0 0 calc(7px / var(--scale)) #0b0b0d8c; border-radius: calc(3px / var(--scale)); }
 .places figcaption { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-top: 10px; color: var(--ink-dim); font-size: 14px; line-height: 1.6; }
 .places figcaption > span:first-child { min-width: 0; padding-top: 7px; overflow-wrap: anywhere; }
+.places p { margin: 8px 0 0; color: var(--ink-dim); font-size: 14px; }
 .places strong { color: var(--ink); font-weight: 500; font-variant-numeric: tabular-nums; }
 .places-controls { display: flex; flex: none; gap: 4px; }
 .places-controls button { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; min-height: 36px; padding: 4px 8px; border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--ink-dim); font: 13px var(--sans); cursor: pointer; }

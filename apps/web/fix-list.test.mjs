@@ -39,7 +39,7 @@ describe("the list of fixes", () => {
     assert.ok(text.includes("## 1. A button has no name\n"), text);
     assert.ok(text.includes("WCAG 4.1.2 Name, Role, Value"), text);
     assert.ok(text.includes("`button.minus`\n\n```diff\n- <button class=\"minus\">\n+ <button class=\"minus\" aria-label=\"Decrease quantity\">\n```"), text);
-    assert.ok(text.includes("Check these words: \"Decrease quantity\" is a guess, taken from its class name in the code (minus)."), text);
+    assert.ok(text.includes("Please check: \"Decrease quantity\" is a guess, taken from its class name in the code (minus)."), text);
     assert.ok(text.includes("Fix tested. It works."), text);
   });
 

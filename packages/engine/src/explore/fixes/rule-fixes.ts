@@ -5,6 +5,7 @@ import { contrastRatio, nearestPassingColor } from "./color.js";
 import { installFixTools, type FailingNode, type Proposal } from "./in-page.js";
 import { guessLanguage } from "./language.js";
 import { StyleReader, type StyleSource } from "./style-source.js";
+import type { MeasuredBox } from "../page-tools.js";
 import type { ProbeContext } from "../probes/types.js";
 
 /**
@@ -157,15 +158,21 @@ const look = async (page: Page): Promise<Buffer> => {
   return page.screenshot({ fullPage: height <= 10_000, animations: "disabled", caret: "hide", scale: "css", timeout: 8000 });
 };
 
-/** A close-up of one element with some of its surroundings. */
+/** A close-up of one element with some of its surroundings. Null when it cannot be seen. */
 export async function closeUp(page: Page, id: number): Promise<Buffer | null> {
   const box = await page.evaluate((elementId) => {
     const tools = window.__a11yforge;
     const el = tools.byId(elementId);
-    el?.scrollIntoView({ block: "center", behavior: "instant" });
-    return el === null ? null : tools.boxOf(el);
+    if (el === null) return null;
+    tools.bringIntoView(el);
+    return tools.boxOf(el);
   }, id);
-  if (box === null) return null;
+  const picture = box === null ? null : await photographAround(page, box);
+  await page.evaluate(() => window.__a11yforge.scrollBack());
+  return picture;
+}
+
+async function photographAround(page: Page, box: MeasuredBox): Promise<Buffer | null> {
   const width = Math.min(box.viewportWidth, Math.max(box.width + 80, 420));
   const height = Math.min(box.viewportHeight, Math.max(box.height + 60, 130), 360);
   const x = Math.max(0, Math.min(box.x - (width - Math.min(box.width, width)) / 2, box.viewportWidth - width));
@@ -236,9 +243,13 @@ export async function fixRules(ctx: FixContext): Promise<RuleFixes> {
   const closeUps = new Map<string, { id: number; before: Buffer }>();
   for (const rule of new Set([...styles, ...visible].map((change) => change.rule))) {
     const biggest = styles.filter((style) => style.rule === rule).sort((a, b) => b.ids.length - a.ids.length)[0];
-    const id = biggest?.ids[0] ?? visible.find((proposal) => proposal.rule === rule)?.id;
-    const picture = id === undefined ? null : await closeUp(page, id);
-    if (id !== undefined && picture !== null) closeUps.set(rule, { id, before: picture });
+    // The first one that can be seen. Others may be in a closed menu, or on a slide that is not on show.
+    for (const id of (biggest?.ids ?? visible.filter((proposal) => proposal.rule === rule).map((proposal) => proposal.id)).slice(0, 5)) {
+      const picture = await closeUp(page, id);
+      if (picture === null) continue;
+      closeUps.set(rule, { id, before: picture });
+      break;
+    }
   }
   const drawStyles = (): Promise<void> => page.evaluate(setFixStyles, styles.map(cssOf).join("\n"));
   const takeBack = (list: Proposal[]): Promise<void> => page.evaluate((all) => {

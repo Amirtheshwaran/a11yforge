@@ -174,7 +174,7 @@ export function noteOf({ words }: Pick<FixEdit, "words">): { text: string; check
   if (words === null) return null;
   const { text, from, guessed } = words;
   if (text === "") return { text: `Left without a description, because of ${from}. Check that it really is decoration.`, check: true };
-  return guessed ? { text: `Check these words: "${text}" is a guess, taken from ${from}.`, check: true } : { text: `The words "${text}" come from ${from}.`, check: false };
+  return guessed ? { text: `Please check: "${text}" is a guess, taken from ${from}.`, check: true } : { text: `"${text}" is taken from ${from}.`, check: false };
 }
 
 /** What came of the fix, in a few words. */
@@ -183,6 +183,12 @@ export function statusTextOf({ status, fix, fixed, affected }: Problem): string 
   if (fix === null || status === "person") return "A person has to decide.";
   if (fix.byOthers) return status === "fixed" ? "The other fixes solve this too." : `The other fixes solve ${fixed} of ${affected}.`;
   return status === "fixed" ? "Fix tested. It works." : `Fix tested. It solves ${fixed} of ${affected}.`;
+}
+
+/** What to say when fewer places are in the pictures than there are. They may be in a closed menu, or too small. */
+export function unseenNote(affected: number, shown: number): string | null {
+  const left = affected - shown;
+  return shown === 0 || left <= 0 ? null : `${left} more ${left === 1 ? "place" : "places"} could not be shown in a picture.`;
 }
 
 /** "4 places on 2 pages: /new (3), / (1)" */

@@ -5,7 +5,7 @@ import { useState } from "react";
 import type { ElementHighlight, ExplorationFinding } from "@a11yforge/shared";
 import { explorationShotSrc } from "../../lib/api";
 import { isDrawableHighlight, poseFor, toPercentBox } from "../../lib/overlay";
-import { pageNameOf } from "../../lib/problems";
+import { pageNameOf, unseenNote } from "../../lib/problems";
 
 export interface Place {
   src: string;
@@ -21,7 +21,7 @@ export function placesIn(run: { runId: string; screenshots: string[] }, findings
 }
 
 /** The page as the browser saw it, moved to one affected place at a time. */
-export function Places({ places }: { places: Place[] }): React.JSX.Element | null {
+export function Places({ places, affected }: { places: Place[]; affected: number }): React.JSX.Element | null {
   const [chosen, setChosen] = useState(0);
   const [whole, setWhole] = useState(false);
   const index = Math.min(chosen, places.length - 1);
@@ -32,6 +32,7 @@ export function Places({ places }: { places: Place[] }): React.JSX.Element | nul
   const { left, top, width, height } = toPercentBox(box);
   const move = (step: number): void => setChosen((index + step + places.length) % places.length);
   const pages = new Set(places.map((other) => other.pageUrl)).size;
+  const unseen = unseenNote(affected, places.length);
   return <figure className="places">
     <div className="places-frame" style={{ aspectRatio: `${box.viewportWidth} / ${box.viewportHeight}` }}>
       <div className="places-page" style={{ transform: `translate(${x}%, ${y}%) scale(${scale})`, "--scale": scale } as React.CSSProperties}>
@@ -49,5 +50,6 @@ export function Places({ places }: { places: Place[] }): React.JSX.Element | nul
         </>}
       </span>
     </figcaption>
+    {unseen !== null && <p>{unseen}</p>}
   </figure>;
 }
