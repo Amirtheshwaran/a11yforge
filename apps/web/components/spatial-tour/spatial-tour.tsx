@@ -140,7 +140,7 @@ export function SpatialTour({ model, id = "spatial-tour", onShowFix, list }: Pro
         <p><strong>{model.label}</strong> <span>{model.note}</span></p>
         <div className="tour-view-controls">
           {hasCapture && <button type="button" aria-pressed={useCaptureScene} onClick={() => { if (useCaptureScene) { setFailed(false); setReady(false); setLightweight(false); setSceneAttempt((value) => value + 1); } else setLightweight(true); }}>Simple view</button>}
-          <button type="button" disabled={systemReduced} aria-pressed={reduced} onClick={() => setUserReduced((value) => !value)}>Less motion</button>
+          <button type="button" aria-disabled={systemReduced} title={systemReduced ? "Your device asks for less motion" : undefined} aria-pressed={reduced} onClick={() => { if (!systemReduced) setUserReduced((value) => !value); }}>Less motion</button>
         </div>
       </div>
       <div className="tour-stage" role="group" aria-label="The checked page in 3D">
@@ -171,10 +171,10 @@ export function SpatialTour({ model, id = "spatial-tour", onShowFix, list }: Pro
       })}
       {count > 1 && <div className="tour-bottom">
         <progress ref={rail} max={1} value={0} aria-label="How far through" />
-        <button type="button" disabled={active === 0} onClick={() => goTo(active - 1)}><span aria-hidden="true">← </span>Previous</button>
+        <button type="button" aria-disabled={active === 0} onClick={() => goTo(active - 1)}><span aria-hidden="true">← </span>Previous</button>
         <span className="tour-position">{active + 1} of {count}</span>
         <nav ref={chapterNav} className="tour-chapter-nav" aria-label="Stops">{model.chapters.map((item, index) => <StopButton key={item.id} item={item} current={active === index} onClick={() => goTo(index)} />)}</nav>
-        <button type="button" disabled={active === count - 1} onClick={() => goTo(active + 1)}>Next<span aria-hidden="true"> →</span></button>
+        <button type="button" aria-disabled={active === count - 1} onClick={() => goTo(active + 1)}>Next<span aria-hidden="true"> →</span></button>
       </div>}
     </div>
   </section>;

@@ -11,9 +11,8 @@ export interface TabList {
 
 /** Runs inside the page. */
 export function listTabs(): TabList[] {
-  const MAX_LISTS = 4;
   const tools = window.__a11yforge;
-  return tools.queryAll('[role="tablist"]').filter((list) => tools.isRendered(list)).slice(0, MAX_LISTS).map((list) => ({
+  return tools.queryAll('[role="tablist"]').filter((list) => tools.isRendered(list)).map((list) => ({
     tabs: Array.from(list.querySelectorAll('[role="tab"]'))
       .filter((tab) => tools.isRendered(tab) && !tab.matches(":disabled") && tab.getAttribute("aria-disabled") !== "true")
       .map((tab) => ({
@@ -46,10 +45,12 @@ export async function findUnreachableTabs(page: Page, { tabs }: TabList): Promis
 }
 
 const PROBE_ID = "tab-interface";
+const MAX_LISTS = 4;
 const GUIDE = "https://www.w3.org/WAI/ARIA/apg/patterns/tabs/";
 
 export const tabsProbe: AccessibilityProbe = {
   id: PROBE_ID,
+  name: "the check of tabs",
   doing: "Switching tabs with the arrow keys.",
   pressesControls: true,
   applicable: (surface) => surface.tabCount > 0,
@@ -62,12 +63,18 @@ export const tabsProbe: AccessibilityProbe = {
     const unnamed = lists.flatMap((list) => list.tabs.filter((tab) => tab.name === ""));
     const unreachable: ElementFacts[] = [];
     let checked = 0;
+    let looked = 0;
 
-    for (const list of lists) {
+    for (const list of lists.slice(0, MAX_LISTS)) {
       ctx.checkCancelled();
+      if (ctx.outOfTime()) break;
+      looked += 1;
       checked += list.tabs.length;
       unreachable.push(...(await findUnreachableTabs(page, list)));
     }
+
+    const left = lists.length - looked;
+    if (left > 0) ctx.limit("not-pressed", `${plural(left, "more row of tabs was", "more rows of tabs were")} not checked.`);
 
     const results: ProbeResult[] = [];
     if (unnamed.length > 0) {

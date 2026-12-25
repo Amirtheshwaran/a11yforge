@@ -50,7 +50,7 @@ export function FixDetails({ run, problem, report, heading: Heading, showPlaces 
         ? <p>The script in number {problem.sameScriptAs} solves this too. It is only needed once.</p>
         : <>
           <p>Add this script to the page, or change your own code so that it does the same:</p>
-          <div className="code-block"><pre tabIndex={0} aria-label="The script" className="code-long"><code>{fix.code}</code></pre><CopyButton text={fix.code} label="Copy script" /></div>
+          <div className="code-block"><pre tabIndex={0} role="group" aria-label="The script" className="code-long"><code>{fix.code}</code></pre><CopyButton text={fix.code} label="Copy script" /></div>
         </>)}
       <InTheCode report={report} problem={problem} heading={Heading} />
       {pictures.map(({ before, after }) => <div key={before} className="pictures">

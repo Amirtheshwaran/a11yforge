@@ -32,9 +32,10 @@ import { dialogProbe } from "./probes/dialog-probe.js";
 import { reachProbe } from "./probes/reach-probe.js";
 import { tabsProbe } from "./probes/tabs-probe.js";
 import { disclosureProbe } from "./probes/disclosure-probe.js";
-import type { AccessibilityProbe, ProbeContext } from "./probes/types.js";
+import { listOf, plural, type AccessibilityProbe, type ProbeContext } from "./probes/types.js";
 import { installPageTools } from "./page-tools.js";
 import { openPracticeTab } from "./practice-tab.js";
+import { whyUnavailable } from "./unavailable.js";
 
 /**
  * Phase 8 — universal exploration orchestrator.
@@ -46,11 +47,11 @@ import { openPracticeTab } from "./practice-tab.js";
  * controls do it in a practice tab that cannot send data or leave the page.
  */
 
-const ALL_PROBES: AccessibilityProbe[] = [axeProbe, reachProbe, keyboardProbe, dialogProbe, disclosureProbe, tabsProbe];
+export const ALL_PROBES: AccessibilityProbe[] = [axeProbe, reachProbe, keyboardProbe, dialogProbe, disclosureProbe, tabsProbe];
 
 export class ExplorationCancelledError extends Error {
   constructor() {
-    super("Exploration cancelled by the user.");
+    super("The check was cancelled.");
     this.name = "ExplorationCancelledError";
   }
 }
@@ -116,6 +117,7 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
 
   const deadline = Date.now() + policy.maxDurationMs;
   const outOfTime = (): boolean => Date.now() >= deadline;
+  const seconds = Math.round(policy.maxDurationMs / 1000);
 
   const pagesVisited: string[] = [];
   const surfaces: PageSurface[] = [];
@@ -155,13 +157,12 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
     validated = await validateTargetUrl(options.entryUrl, { allowPrivate: options.allowPrivate });
   } catch (error) {
     const message =
-      error instanceof TargetRejectedError ? error.message : "That website address could not be tested.";
+      error instanceof TargetRejectedError ? error.message : "That address cannot be checked.";
     emit("opening", "failed", message);
     const target: WebTarget = {
       targetId: options.runId,
       entryUrl: options.entryUrl,
       normalizedUrl: options.entryUrl,
-      origin: "",
       createdAt: startedAt,
       policy,
     };
@@ -173,7 +174,6 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
     targetId: options.runId,
     entryUrl: options.entryUrl,
     normalizedUrl: validated.normalizedUrl,
-    origin: validated.origin,
     createdAt: startedAt,
     policy,
   };
@@ -219,7 +219,7 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
         screenshotNames.push(name);
         return name;
       } catch {
-        if (overview) limitations.push({ code: "capture-failed", message: "The page opened, but its visual capture could not finish. Other recorded checks remain available.", pageUrl: target.url() });
+        if (overview) limitations.push({ code: "capture-failed", message: "The page opened, but no picture of it could be taken. The other checks ran as usual.", pageUrl: target.url() });
         return null;
       } finally {
         capturing -= 1;
@@ -269,18 +269,16 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
       reservedCaptures = 0;
       checkCancelled();
       if (outOfTime()) {
-        limitations.push({
-          code: "time-budget-exceeded",
-          message: `Exploration stopped after the ${Math.round(policy.maxDurationMs / 1000)}-second budget; results cover the pages tested so far.`,
-          pageUrl: "",
-        });
+        if (!limitations.some(({ code }) => code === "time-budget-exceeded")) {
+          limitations.push({ code: "time-budget-exceeded", message: `The time ran out after ${seconds} seconds. The results cover the pages checked until then.`, pageUrl: "" });
+        }
         break;
       }
       const pageUrl = queue.shift();
       if (pageUrl === undefined) break;
       const isFirst = pagesVisited.length === 0;
       pageNumber = pagesVisited.length + 1;
-      emit(isFirst ? "opening" : "exploring", "running", isFirst ? `Opening ${pageUrl}.` : `Exploring ${pageUrl}.`);
+      emit(isFirst ? "opening" : "exploring", "running", `Opening ${pageUrl}.`);
 
       let responseStatus: number | null = null;
       let incompleteNavigation = false;
@@ -298,10 +296,10 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
           && await page.evaluate(() => document.readyState !== "loading" && document.body !== null && document.body.childElementCount > 0).catch(() => false);
         limitations.push({
           code: "navigation-failed",
-          message: `Could not load ${pageUrl}. The site may be down, blocking automated browsers, or unreachable from here.`,
+          message: `${pageUrl} did not open. The site may be down, or it may turn away automated browsers.`,
           pageUrl,
         });
-        emit("exploring", "failed", `Could not load ${pageUrl}.`);
+        emit("exploring", "failed", `${pageUrl} did not open.`);
         if (!incompleteNavigation) continue;
       }
 
@@ -309,9 +307,9 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
       // final URL explicitly so a safe entry can never settle on private content.
       const finalUrl = page.url();
       if (!(await guard.checkUrl(finalUrl))) {
-        const reason = (await guard.rejectionReason(finalUrl)) ?? "That redirect target cannot be tested.";
-        limitations.push({ code: "redirect-blocked", message: `${pageUrl} redirected somewhere unsafe: ${reason}`, pageUrl });
-        emit("exploring", "failed", "That page redirected somewhere unsafe, so it was skipped.");
+        const reason = (await guard.rejectionReason(finalUrl)) ?? "That address cannot be checked.";
+        limitations.push({ code: "redirect-blocked", message: `${pageUrl} leads to another address. ${reason}`, pageUrl });
+        emit("exploring", "failed", "This page leads to an address that may not be opened.");
         continue;
       }
       if (incompleteNavigation) {
@@ -321,11 +319,9 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
       if (responseStatus !== null && responseStatus >= 400) {
         // Preserve what the server actually displayed, without testing its error page.
         await capturePage(finalUrl);
-        limitations.push({
-          code: "page-unavailable",
-          message: `The server answered ${responseStatus} for ${finalUrl}, so there was no usable page to test.`,
-          pageUrl: finalUrl,
-        });
+        const message = whyUnavailable(responseStatus, finalUrl);
+        limitations.push({ code: "page-unavailable", message, pageUrl: finalUrl });
+        emit("exploring", "failed", message);
         continue;
       }
 
@@ -336,7 +332,7 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
 
       if (!doneStages.includes("opening")) {
         doneStages.push("opening");
-        emit("opening", "passed", "Website opened.");
+        emit("opening", "passed", "The website is open.");
       }
 
       // Generic authentication signal: a password field on a page we did
@@ -345,12 +341,9 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
       if (passwordFields > 0 && finalUrl !== pageUrl) {
         // A visible sign-in page is still valid visual evidence for the tour.
         // Capture it before stopping; it is never a finding about private content.
-        limitations.push({
-          code: "authentication-required",
-          message: "This site redirected to a sign-in page. A11yForge does not sign in or guess credentials, so testing stopped at the login wall.",
-          pageUrl: finalUrl,
-        });
-        emit("exploring", "skipped", "Sign-in required — testing stopped at the login wall.");
+        const message = "This site leads to a sign-in page. This check does not sign in, so it stopped there.";
+        limitations.push({ code: "authentication-required", message, pageUrl: finalUrl });
+        emit("exploring", "skipped", message);
         pagesVisited.push(finalUrl);
         break;
       }
@@ -358,7 +351,7 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
       const surface = await collectPageSurface(page, pageUrl, finalUrl);
       pagesVisited.push(finalUrl);
       surfaces.push(surface);
-      emit("exploring", "passed", `Mapped ${finalUrl} (${surface.keyboardOrderSize} keyboard stops, ${surface.buttonCount} buttons).`);
+      emit("exploring", "passed", `The page has ${plural(surface.keyboardOrderSize, "stop")} for the Tab key and ${plural(surface.buttonCount, "button")}.`);
 
       // Discover more same-origin pages (bounded).
       if (pagesVisited.length < policy.maxPages) {
@@ -392,37 +385,44 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
         checkCancelled,
         outOfTime,
       };
+      const probesHere = ALL_PROBES.filter((probe) => probe.applicable(surface));
+      const finished = new Set<AccessibilityProbe>();
+      const brokeOff = new Set<AccessibilityProbe>();
+      const endStage = (stage: ExplorationStage, complete: boolean, done: string, notDone: string): void => emit(stage, complete ? "passed" : "failed", complete ? done : notDone);
+      const endRules = (): void => endStage("scanning", finished.has(axeProbe), "Finished the automated rules.", "The automated rules could not finish on this page.");
       const runProbes = async (probes: AccessibilityProbe[]): Promise<ProbeResult[]> => {
         const results: ProbeResult[] = [];
         for (const probe of probes) {
           checkCancelled();
-          if (outOfTime()) break;
-          if (!probe.applicable(surface)) continue;
+          if (outOfTime()) {
+            if (probe === axeProbe) endRules();
+            continue;
+          }
           const stage = probe === axeProbe ? "scanning" : "interacting";
           const { say, shoot } = follow(stage, probe.doing);
           try {
             const own = probe.pressesControls ? await probeCtx.freshPage() : page;
             results.push(...(await probe.execute({ ...probeCtx, page: own, say, captureScreenshot: () => shoot(probe.pressesControls ? practiceTab ?? own : page) })));
+            if (!outOfTime()) finished.add(probe);
           } catch (error) {
             if (error instanceof ExplorationCancelledError) throw error;
-            limitations.push({
-              code: "probe-error",
-              message: `One check (${probe.id}) could not finish on ${finalUrl}; its area is reported as untested rather than guessed.`,
-              pageUrl: finalUrl,
-            });
+            brokeOff.add(probe);
+            limitations.push({ code: "probe-error", message: `One check broke off, so these results say nothing about it: ${probe.name}.`, pageUrl: finalUrl });
+            options.onProblem?.(error);
           } finally {
             if (probe.pressesControls) await closePracticeTab();
           }
-          if (stage === "scanning") emit(stage, "passed", "Finished the automated rules.");
+          if (probe === axeProbe) endRules();
         }
         return results;
       };
       // Checks that only look, and checks that press things, use different tabs, so they can run side by side.
       const found = (await Promise.all([
-        runProbes(ALL_PROBES.filter((probe) => !probe.pressesControls)),
-        runProbes(ALL_PROBES.filter((probe) => probe.pressesControls)),
+        runProbes(probesHere.filter((probe) => !probe.pressesControls)),
+        runProbes(probesHere.filter((probe) => probe.pressesControls)),
       ])).flat();
-      emit("interacting", "passed", "Finished the keyboard checks.");
+      endStage("interacting", probesHere.every((probe) => probe === axeProbe || finished.has(probe)), "Finished the keyboard checks.", "Not every keyboard check could finish on this page.");
+      const cutShort = probesHere.filter((probe) => !finished.has(probe) && !brokeOff.has(probe)).map(({ name }) => name);
       probeResults.push(...found);
       const failed = found.filter((result) => result.status === "failed");
 
@@ -461,24 +461,30 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
           }
         };
         await Promise.all([fixAutomated(), fixBehaviors()]);
-        emit("fixing", "passed", "Finished trying fixes.");
         if (unfinished.length > 0) {
-          limitations.push({ code: "fix-error", message: `Not every fix for ${finalUrl} could be tried out, so some problems are listed without one.`, pageUrl: finalUrl });
+          limitations.push({ code: "fix-error", message: "Not every fix could be tried out, so some problems are listed without one.", pageUrl: finalUrl });
           for (const reason of unfinished) options.onProblem?.(new Error(`A fix for ${finalUrl} could not be tried: ${reason}`));
         }
+      }
+      if (failed.length > 0) {
+        if (outOfTime()) cutShort.push("the fixes");
+        endStage("fixing", !outOfTime() && unfinished.length === 0, "Finished trying fixes.", "Not every fix could be tried on this page.");
+      }
+      if (cutShort.length > 0) {
+        limitations.push({ code: "time-budget-exceeded", message: `The time ran out after ${seconds} seconds, so this may be incomplete: ${listOf(cutShort, cutShort.length)}.`, pageUrl: finalUrl });
       }
       pageFixes.push({ pageUrl: finalUrl, ...total });
 
       for (const stage of ["exploring", "scanning", "interacting", "fixing"] as const) if (!doneStages.includes(stage)) doneStages.push(stage);
     }
 
-    emit("reviewing", "running", "Reviewing the collected evidence.");
+    emit("reviewing", "running", "Saving the result.");
     doneStages.push("reviewing", "done");
-    emit("done", "passed", `Test complete: ${pagesVisited.length} ${pagesVisited.length === 1 ? "page" : "pages"} tested.`);
+    emit("done", "passed", `Finished. ${plural(pagesVisited.length, "page was", "pages were")} checked.`);
     return await finish("COMPLETED", target);
   } catch (error) {
     if (error instanceof ExplorationCancelledError) {
-      emit("done", "skipped", "Test cancelled.");
+      emit("done", "skipped", "The check was cancelled.");
       return await finish("CANCELLED", target);
     }
     options.onProblem?.(error);

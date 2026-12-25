@@ -184,23 +184,23 @@ export function registerExplorationRoutes(app: FastifyInstance, limits: ApiLimit
   app.post<{ Body: { url?: unknown; maxPages?: unknown } }>("/explorations", async (request, reply) => {
     const { url, maxPages } = request.body ?? {};
     if (typeof url !== "string" || url.trim() === "") {
-      return reply.status(400).send({ error: "A website URL is required." });
+      return reply.status(400).send({ error: "Enter a website address to check." });
     }
     let pages = 3;
     if (maxPages !== undefined) {
       if (!Number.isInteger(maxPages) || (maxPages as number) < 1 || (maxPages as number) > 25) {
-        return reply.status(400).send({ error: "maxPages must be an integer between 1 and 25." });
+        return reply.status(400).send({ error: "maxPages must be a whole number from 1 to 25." });
       }
       pages = maxPages as number;
     }
     if (runningCount() >= MAX_CONCURRENT_EXPLORATIONS) {
-      return reply.status(429).send({ error: "Too many accessibility tests are running. Try again shortly." });
+      return reply.status(429).send({ error: "Too many checks are running right now. Try again in a minute." });
     }
     const clientLimit = limits.scansPerClient.hit(request.ip);
     if (!clientLimit.allowed) {
       reply.header("retry-after", String(clientLimit.retryAfterSeconds));
       return reply.status(429).send({
-        error: "You have started too many accessibility tests this hour. Try again later.",
+        error: "You have started as many checks as this server allows in an hour. Try again later.",
       });
     }
     const allowPrivate = isPrivateTargetsAllowed();
@@ -208,7 +208,7 @@ export function registerExplorationRoutes(app: FastifyInstance, limits: ApiLimit
       await validateTargetUrl(url, { allowPrivate });
     } catch (error) {
       const message =
-        error instanceof TargetRejectedError ? error.message : "That website address could not be tested.";
+        error instanceof TargetRejectedError ? error.message : "That address cannot be checked.";
       return reply.status(400).send({ error: message });
     }
 
@@ -262,7 +262,7 @@ export function registerExplorationRoutes(app: FastifyInstance, limits: ApiLimit
   app.get<{ Params: { runId: string } }>("/explorations/:runId", async (request, reply) => {
     const record = await findRecord(request.params.runId);
     if (record === undefined) {
-      return reply.status(404).send({ error: "Unknown exploration run." });
+      return reply.status(404).send({ error: "There is no such check." });
     }
     return reply.send(publicRun(record));
   });
@@ -270,7 +270,7 @@ export function registerExplorationRoutes(app: FastifyInstance, limits: ApiLimit
   app.get<{ Params: { runId: string } }>("/explorations/:runId/events", async (request, reply) => {
     const record = await findRecord(request.params.runId);
     if (record === undefined) {
-      return reply.status(404).send({ error: "Unknown exploration run." });
+      return reply.status(404).send({ error: "There is no such check." });
     }
     // Hijacked raw stream: reply headers are never flushed otherwise,
     // so write the full head here (including CORS for the browser client).
@@ -298,18 +298,18 @@ export function registerExplorationRoutes(app: FastifyInstance, limits: ApiLimit
     async (request, reply) => {
       const record = await findRecord(request.params.runId);
       if (record === undefined) {
-        return reply.status(404).send({ error: "Unknown exploration run." });
+        return reply.status(404).send({ error: "There is no such check." });
       }
       const { name } = request.params;
       if (!isAllowedExplorationArtifactName(name)) {
-        return reply.status(404).send({ error: "Artifact not found." });
+        return reply.status(404).send({ error: "There is no such picture." });
       }
       const filePath = join(record.runsDir, record.runId, name);
       let body: Buffer;
       try {
         body = await readFile(filePath);
       } catch {
-        return reply.status(404).send({ error: "Artifact not found." });
+        return reply.status(404).send({ error: "There is no such picture." });
       }
       const contentType = name.endsWith(".png") ? "image/png" : "application/json";
       return reply.header("content-type", contentType).send(body);
@@ -319,7 +319,7 @@ export function registerExplorationRoutes(app: FastifyInstance, limits: ApiLimit
   app.post<{ Params: { runId: string } }>("/explorations/:runId/cancel", async (request, reply) => {
     const record = await findRecord(request.params.runId);
     if (record === undefined) {
-      return reply.status(404).send({ error: "Unknown exploration run." });
+      return reply.status(404).send({ error: "There is no such check." });
     }
     if (record.state === "RUNNING" && !record.controller.signal.aborted) {
       record.controller.abort();
@@ -328,7 +328,7 @@ export function registerExplorationRoutes(app: FastifyInstance, limits: ApiLimit
         // marker keeps polling honest until the browser is released.
         record.state = "CANCELLED";
       }
-      appendEvent(record, { stage: "done", status: "skipped", message: "Test cancelled." });
+      appendEvent(record, { stage: "done", status: "skipped", message: "The check was cancelled." });
     }
     return reply.send({ runId: record.runId, status: record.state.toLowerCase() });
   });

@@ -15,8 +15,8 @@ const START = [
   [0, "opening", "running", "Opening shop.test in a real browser."],
   [1, "opening", "running", "Opening https://shop.test/."],
   [1, "opening", "running", "Opened https://shop.test/.", { ...step, screenshot: "one.png" }],
-  [1, "opening", "passed", "Website opened."],
-  [1, "exploring", "passed", "Mapped https://shop.test/ (8 keyboard stops, 4 buttons)."],
+  [1, "opening", "passed", "The website is open."],
+  [1, "exploring", "passed", "The page has 8 stops for the Tab key and 4 buttons."],
 ];
 const CHECKS = [
   [1, "scanning", "running", "Running the automated rules."],
@@ -49,7 +49,7 @@ describe("the live view of a scan", () => {
   });
 
   it("starts over for the next page, and keeps the last picture until there is a new one", () => {
-    const view = liveView(events(...START, ...CHECKS, [1, "scanning", "passed", "x"], [1, "interacting", "passed", "x"], [1, "fixing", "passed", "x"], [2, "exploring", "running", "Exploring https://shop.test/new."]));
+    const view = liveView(events(...START, ...CHECKS, [1, "scanning", "passed", "x"], [1, "interacting", "passed", "x"], [1, "fixing", "passed", "x"], [2, "exploring", "running", "Opening https://shop.test/new."]));
     assert.equal(view.page, 2);
     assert.deepEqual(view.rows.map(({ state }) => state), ["running", "waiting", "waiting", "waiting"]);
     assert.equal(view.picture, "two.png");
@@ -60,12 +60,12 @@ describe("the live view of a scan", () => {
   });
 
   it("says so when a page does not open", () => {
-    const view = liveView(events(...START, [2, "exploring", "running", "Exploring https://shop.test/b."], [2, "exploring", "failed", "Could not load https://shop.test/b."]));
-    assert.deepEqual(rowsOf(view).open, ["failed", "Could not load https://shop.test/b."]);
+    const view = liveView(events(...START, [2, "exploring", "running", "Opening https://shop.test/b."], [2, "exploring", "failed", "https://shop.test/b did not open."]));
+    assert.deepEqual(rowsOf(view).open, ["failed", "https://shop.test/b did not open."]);
   });
 
   it("does not wait for fixes that were not needed", () => {
-    const view = liveView(events(...START, ...CHECKS, [1, "scanning", "passed", "x"], [1, "interacting", "passed", "x"], [1, "reviewing", "running", "Reviewing the collected evidence."]));
+    const view = liveView(events(...START, ...CHECKS, [1, "scanning", "passed", "x"], [1, "interacting", "passed", "x"], [1, "reviewing", "running", "Saving the result."]));
     assert.deepEqual(view.rows.map(({ state }) => state), ["done", "done", "done", "skipped"]);
   });
 

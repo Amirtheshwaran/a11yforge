@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   createTargetGuard,
   ipIsBlocked,
+  lookupProblem,
   TargetRejectedError,
   validateTargetUrl,
 } from "./target.js";
@@ -76,6 +77,24 @@ describe("validateTargetUrl", () => {
     await assert.rejects(() => validateTargetUrl("http://localhost:3000/"), TargetRejectedError);
     const result = await validateTargetUrl("http://localhost:3000/", { allowPrivate: true });
     assert.equal(result.hostname, "localhost");
+  });
+});
+
+describe("what a visitor is told about an address", () => {
+  const told = (url: string): Promise<string> => validateTargetUrl(url, { allowPrivate: false }).then(() => "", (error: Error) => error.message);
+
+  it("is said in plain words", async () => {
+    assert.equal(await told("not a url"), '"not a url" is not a website address.');
+    assert.equal(await told("ftp://site.test/x"), "Only addresses that start with http:// or https:// can be checked.");
+    assert.equal(await told("https://user:pass@site.test/"), "An address with a user name or password in it cannot be checked. Leave that part out.");
+    for (const host of ["localhost", "127.0.0.1", "10.0.0.1"]) {
+      assert.equal(await told(`http://${host}:3000/`), `${host} is not on the public internet, so this server does not open it. To check a site on your own computer, run A11yForge there with A11YFORGE_ALLOW_PRIVATE_TARGETS=true in its .env file.`);
+    }
+  });
+
+  it("blames the spelling only when there is no such name", () => {
+    assert.equal(lookupProblem("ENOTFOUND", "shop.tset"), "There is no website at shop.tset. Check the spelling.");
+    assert.equal(lookupProblem("EAI_AGAIN", "shop.test"), "This server could not look up shop.test just now. Try again in a minute.");
   });
 });
 

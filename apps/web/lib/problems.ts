@@ -1,11 +1,11 @@
-import { wordsForBehavior, wordsForRule, type ExplorationFinding, type ExplorationRun, type FixEdit, type Topic } from "@a11yforge/shared";
+import { fixesCutShort, wordsForBehavior, wordsForRule, type ExplorationFinding, type ExplorationRun, type FixEdit, type Topic } from "@a11yforge/shared";
 
 /**
  * What the results page, the walkthrough and the downloadable list all show:
  * each problem once, however many pages it is on, with what was tried about it.
  */
 
-export type FixStatus = "fixed" | "partly" | "person" | "unknown";
+export type FixStatus = "fixed" | "partly" | "person" | "untried" | "unknown";
 
 /** One change, and the pages it was tried on. */
 export interface Change extends FixEdit {
@@ -131,7 +131,8 @@ function joinFixes(findings: ExplorationFinding[]): ProblemFix | null {
   };
 }
 
-export function problemsOf(run: Pick<ExplorationRun, "findings">): Problem[] {
+export function problemsOf(run: Pick<ExplorationRun, "findings" | "limitations">): Problem[] {
+  const cutShort = fixesCutShort(run.limitations);
   const groups = new Map<string, ExplorationFinding[]>();
   for (const finding of run.findings) {
     if (finding.category !== "confirmed-failure" && finding.category !== "automated-finding") continue;
@@ -158,7 +159,7 @@ export function problemsOf(run: Pick<ExplorationRun, "findings">): Problem[] {
       wcag: unique(findings.flatMap(({ wcag }) => wcag)),
       goodPractice: known && findings.every(({ wcag }) => wcag.length === 0),
       fixed: pages.reduce((sum, page) => sum + page.fixed, 0),
-      status: !known ? "unknown" : proven === findings.length ? "fixed" : findings.some(({ fix }) => fix !== null) ? "partly" : "person",
+      status: !known ? "unknown" : proven === findings.length ? "fixed" : findings.some(({ fix }) => fix !== null) ? "partly" : findings.some(({ pageUrl }) => cutShort.has(pageUrl)) ? "untried" : "person",
       fix: joinFixes(findings),
     }];
   });
@@ -180,6 +181,7 @@ export function noteOf({ words }: Pick<FixEdit, "words">): { text: string; check
 /** What came of the fix, in a few words. */
 export function statusTextOf({ status, fix, fixed, affected }: Problem): string {
   if (status === "unknown") return "";
+  if (status === "untried") return "No fix has been tested yet.";
   if (fix === null || status === "person") return "A person has to decide.";
   if (fix.byOthers) return status === "fixed" ? "The other fixes solve this too." : `The other fixes solve ${fixed} of ${affected}.`;
   return status === "fixed" ? "Fix tested. It works." : `Fix tested. It solves ${fixed} of ${affected}.`;
@@ -258,20 +260,26 @@ const SEVERAL_PAGES: Record<string, (count: number) => string> = {
   "navigation-failed": (count) => `${count} pages could not be loaded. They may be down, or may not let automated browsers in.`,
   "redirect-blocked": (count) => `${count} pages led somewhere this scanner is not allowed to go.`,
   "capture-failed": (count) => `No picture could be taken of ${count} pages. The other checks ran as usual.`,
+  "not-pressed": (count) => `Not every button and menu was tried on ${count} pages. Try the others yourself with the keyboard.`,
+  "focus-not-judged": (count) => `Whether keyboard focus can be seen could not be judged everywhere on ${count} pages. Press Tab there and look yourself.`,
   "undecided-color-contrast": (count) => `The contrast of some text could not be measured on ${count} pages, because there is more than a plain color behind it. Look at it yourself.`,
   "fix-error": (count) => `Not every fix could be tried out on ${count} pages, so some problems are listed without one.`,
 };
 
 /** What could not be checked. The same thing about several pages is said once. */
-export function limitsOf(run: Pick<ExplorationRun, "limitations">): { text: string; pages: string[] }[] {
+export function limitsOf({ limitations, pagesVisited }: Pick<ExplorationRun, "limitations" | "pagesVisited">): { text: string; pages: string[] }[] {
+  const pagesOf = (limits: ExplorationRun["limitations"]): string[] => unique(limits.map(({ pageUrl }) => pageUrl).filter((url) => url !== ""));
   const groups = new Map<string, ExplorationRun["limitations"]>();
-  for (const limit of run.limitations) {
-    const key = limit.code in SEVERAL_PAGES ? limit.code : limit.message;
+  for (const limit of limitations) {
+    const everywhere = limit.code in SEVERAL_PAGES && pagesOf(limitations.filter(({ code }) => code === limit.code)).length > 1;
+    const key = everywhere ? limit.code : limit.message;
     groups.set(key, [...(groups.get(key) ?? []), limit]);
   }
   return [...groups].map(([key, limits]) => {
-    const pages = unique(limits.map(({ pageUrl }) => pageUrl).filter((url) => url !== ""));
-    const together = pages.length > 1 ? SEVERAL_PAGES[key] : undefined;
-    return together === undefined ? { text: limits[0]?.message ?? "", pages: [] } : { text: together(pages.length), pages };
+    const pages = pagesOf(limits);
+    const together = SEVERAL_PAGES[key];
+    if (together !== undefined) return { text: together(pages.length), pages };
+    const text = limits[0]?.message ?? "";
+    return { text, pages: pagesVisited.length > 1 && !pages.some((url) => text.includes(url)) ? pages : [] };
   });
 }

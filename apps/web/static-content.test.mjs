@@ -72,3 +72,28 @@ describe("static content scan", () => {
     assert.deepEqual(hits, [], `static placeholders in live UI:\n${hits.join("\n")}`);
   });
 });
+
+describe("names for screen readers", () => {
+  it("are only given to elements that can have one", async () => {
+    const files = [];
+    for (const target of SCAN_TARGETS) await collect(join(HERE, target), files);
+    const wrong = [];
+    for (const file of files) {
+      const source = await readFile(file, "utf8");
+      // Without a role, a name on one of these is often not read out.
+      for (const [tag] of source.matchAll(/<(?:pre|div|span|p)\s(?:=>|[^>])*>/g)) if (/\saria-label(?:ledby)?=/.test(tag) && !/\srole=/.test(tag)) wrong.push(`${file}: ${tag}`);
+    }
+    assert.deepEqual(wrong, []);
+  });
+});
+
+describe("buttons", () => {
+  it("keep the keyboard focus while they are busy", async () => {
+    const files = [];
+    for (const target of SCAN_TARGETS) await collect(join(HERE, target), files);
+    const wrong = [];
+    // A button that is disabled while it has the focus drops the reader back to the top of the page.
+    for (const file of files) if (/\sdisabled=/.test(await readFile(file, "utf8"))) wrong.push(file);
+    assert.deepEqual(wrong, [], "use aria-disabled, and do nothing when it is pressed");
+  });
+});

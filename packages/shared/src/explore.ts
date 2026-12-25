@@ -33,9 +33,8 @@ export const WebTargetSchema = z.object({
   targetId: z.string().min(1),
   /** URL exactly as submitted by the user. */
   entryUrl: z.string().min(1),
-  /** Normalized canonical form (lowercased host, resolved dot segments). */
-  normalizedUrl: z.string().url(),
-  origin: z.string().min(1),
+  /** The same in its usual form (lowercase name, no "/../"). Unchanged when it is no address at all. */
+  normalizedUrl: z.string().min(1),
   createdAt: z.string().min(1),
   policy: ExplorationPolicySchema,
 });
@@ -283,6 +282,10 @@ export const ExplorationLimitationSchema = z.object({
 });
 
 export type ExplorationLimitation = z.infer<typeof ExplorationLimitationSchema>;
+
+/** The pages where a problem may be without a fix only because there was no time to try one, or because trying it broke off. */
+export const fixesCutShort = (limitations: ExplorationLimitation[]): Set<string> =>
+  new Set(limitations.filter(({ code }) => code === "fix-error" || code === "time-budget-exceeded").map(({ pageUrl }) => pageUrl));
 
 export const ExplorationRunSchema = z.object({
   runId: z.string().min(1),

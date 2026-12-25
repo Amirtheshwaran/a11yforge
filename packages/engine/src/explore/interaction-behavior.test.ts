@@ -78,6 +78,18 @@ const PAGES = {
     `<style>.lost, .shown { position: absolute; left: -9999px; } .shown:focus { left: 10px; top: 10px; }</style>`),
 };
 
+const many = (count: number, make: (number: number) => string): string => Array.from({ length: count }, (_, index) => make(index + 1)).join("");
+Object.assign(PAGES, {
+  "/left-closed": pageOf(`<button type="button" aria-expanded="false">Menu</button>
+    <button type="button" aria-expanded="false" aria-controls="q">Sleepy</button><div id="q" hidden>Text</div>`),
+  "/many-links": pageOf(many(43, (n) => `<a href="#p${n}">Link ${n}</a> `), "<style>a:focus { outline: none; color: #c00; }</style>"),
+  "/busy": pageOf(`${many(13, (n) => `<button type="button">Part ${n}</button>`)}<button type="button">Buy now</button><button type="button">Subscribe</button>
+    ${many(12, (n) => `<button type="button" class="more" aria-expanded="false" aria-controls="s${n}">More ${n}</button><div id="s${n}" hidden>Text ${n}</div>`)}
+    <button type="button" aria-expanded="false" aria-controls="gone">Log out</button>
+    ${many(5, (n) => `<div role="tablist" aria-label="Tabs ${n}"><button type="button" role="tab" aria-selected="true">Tab ${n}</button></div>`)}
+    <script>for (const b of document.querySelectorAll(".more")) b.onclick = () => { const p = b.nextElementSibling; p.hidden = !p.hidden; b.setAttribute("aria-expanded", String(!p.hidden)); };</script>`),
+});
+
 describe("what the scanner learns by using a page", { concurrency: 4 }, () => {
   let site: TestSite;
   before(async () => { site = await openTestSite(PAGES); });
@@ -107,6 +119,35 @@ describe("what the scanner learns by using a page", { concurrency: 4 }, () => {
     await site.scan("/side-effects");
     const others = site.requests.filter((line) => /write|beacon|elsewhere|popup|deleted|submitted|worker/.test(line));
     assert.deepEqual(others, []);
+  });
+
+  it("says what it did not press or open", async () => {
+    const run = await site.scan("/busy");
+    const said = run.limitations.filter(({ code }) => code === "not-pressed").map(({ message }) => message);
+    assert.deepEqual(said.sort(), [
+      "1 more row of tabs was not checked.",
+      "2 buttons were not pressed, because they may do something for real: \"Buy now\" and \"Subscribe\". Try them yourself with the keyboard.",
+      "3 more buttons that may open a dialog were not pressed.",
+      "3 more menus or sections were not opened.",
+    ]);
+  });
+
+  it("says which menus it left closed, and which did not react", async () => {
+    const run = await site.scan("/left-closed");
+    assert.deepEqual(run.limitations.filter(({ code }) => code === "not-pressed").map(({ message }) => message).sort(), [
+      "1 menu or section did not react when it was pressed, so nothing is known about it: button \"Sleepy\".",
+      "1 menu or section was left closed, because its code does not say whether it is safe to press: button \"Menu\". Try it yourself with the keyboard.",
+    ]);
+  });
+
+  it("says on how many controls it did not look for keyboard focus", async () => {
+    const run = await site.scan("/many-links");
+    assert.deepEqual(run.limitations.map(({ message }) => message), ["Whether keyboard focus can be seen was not checked on 3 more controls, because there are so many of them."]);
+  });
+
+  it("says nothing about that when it tried everything", async () => {
+    const run = await site.scan("/opens-leaky-dialog");
+    assert.deepEqual(run.limitations.filter(({ code }) => code === "not-pressed"), []);
   });
 
   it("finds a control that works with a mouse but not a keyboard", async () => {
@@ -153,6 +194,7 @@ describe("what the scanner learns by using a page", { concurrency: 4 }, () => {
     assert.deepEqual(problemsOf(run), []);
     const walk = run.probeResults.find(({ probeId }) => probeId === "keyboard-traversal");
     assert.match(walk?.humanSummary ?? "", /visible on the 1 control where that was checked/);
+    assert.match(run.limitations.map(({ message }) => message).join("\n"), /^Whether keyboard focus can be seen could not be judged on \d+ controls?, because the page keeps moving there: link ".*Press Tab and look yourself\.$/m);
   });
 
   it("accepts any visible change as a focus indicator", async () => {

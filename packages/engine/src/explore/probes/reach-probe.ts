@@ -28,6 +28,7 @@ const PROBE_ID = "keyboard-reach";
 
 export const reachProbe: AccessibilityProbe = {
   id: PROBE_ID,
+  name: "the search for controls that Tab never reaches",
   doing: "Looking for controls that Tab never reaches.",
   pressesControls: false,
   applicable: () => true,

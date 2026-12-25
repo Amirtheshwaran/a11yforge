@@ -15,8 +15,12 @@ describe("website check address input", () => {
   });
   it("rejects empty and malformed addresses with an actionable error", () => {
     assert.throws(() => normalizeWebsiteUrl("  "), /Enter a website address/);
-    assert.throws(() => normalizeWebsiteUrl("https://"), /valid website address/);
-    assert.throws(() => normalizeWebsiteUrl("not a website"), /valid website address/);
+    assert.throws(() => normalizeWebsiteUrl("https://"), { message: '"https://" is not a website address. It should look like www.yourwebsite.com.' });
+    assert.throws(() => normalizeWebsiteUrl("not a website"), { message: '"not a website" is not a website address. It should look like www.yourwebsite.com.' });
+  });
+  it("does not leave a space in the name to the browser: Chrome makes %20 of it", (t) => {
+    t.mock.method(globalThis, "URL", function ChromeUrl(value) { return { protocol: "https:", username: "", password: "", hostname: "not%20a%20website", href: value }; });
+    assert.throws(() => normalizeWebsiteUrl("not a website"), /is not a website address/);
   });
   it("rejects non-web schemes and credentials before starting a scan", () => {
     for (const value of ["javascript:alert(1)", "javascript:123", "file:///private.txt", "ftp://site.test", "data:text/html,test"]) {

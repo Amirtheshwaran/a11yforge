@@ -12,7 +12,7 @@ import { randomUUID } from "node:crypto";
 import { stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { wordsForRule, type ExplorationFinding, type ExplorationRun, type SourceReport } from "@a11yforge/shared";
+import { fixesCutShort, wordsForRule, type ExplorationFinding, type ExplorationRun, type SourceReport } from "@a11yforge/shared";
 import { MissingBrowserError } from "./browser.js";
 import { runExploration } from "./explore/orchestrator.js";
 import { isPrivateTargetsAllowed } from "./explore/target.js";
@@ -60,19 +60,22 @@ async function readerFor(source: string): Promise<(run: ExplorationRun) => Promi
 
 const isProblem = ({ category }: ExplorationFinding): boolean => category === "confirmed-failure" || category === "automated-finding";
 
-const resultOf = ({ fix }: ExplorationFinding): string =>
-  fix === null ? "a person has to decide" : fix.status === "proven" ? "fix tested, it works" : `fix tested, it solves ${fix.fixed} of ${fix.total}`;
+const resultOf = ({ fix, pageUrl }: ExplorationFinding, { limitations }: ExplorationRun): string =>
+  fix === null ? (fixesCutShort(limitations).has(pageUrl) ? "no fix has been tested yet" : "a person has to decide") : fix.status === "proven" ? "fix tested, it works" : `fix tested, it solves ${fix.fixed} of ${fix.total}`;
 
 function showProblems(run: ExplorationRun): void {
   const problems = run.findings.filter(isProblem);
   const pages = `${run.pagesVisited.length} ${run.pagesVisited.length === 1 ? "page" : "pages"} checked`;
   console.log(`\n${pages}. ${problems.length === 0 ? "These checks found no problems. That is a good sign, but not a guarantee." : `${problems.length} ${problems.length === 1 ? "problem" : "problems"}:`}`);
   for (const finding of problems) {
-    console.log(`  - ${finding.title.replace(/\.$/, "")}: ${resultOf(finding)}${finding.wcag.length === 0 ? " (good practice, not required by WCAG)" : ""}`);
+    console.log(`  - ${finding.title.replace(/\.$/, "")}: ${resultOf(finding, run)}${finding.wcag.length === 0 ? " (good practice, not required by WCAG)" : ""}`);
     console.log(`    ${finding.pageUrl}`);
   }
   if (run.limitations.length > 0) console.log("\nNot checked:");
-  for (const { message } of run.limitations) console.log(`  - ${message}`);
+  for (const { message, pageUrl } of run.limitations) {
+    console.log(`  - ${message}`);
+    if (pageUrl !== "" && !message.includes(pageUrl)) console.log(`    ${pageUrl}`);
+  }
 }
 
 function showSource(run: ExplorationRun, report: SourceReport, patchFile: string): void {
@@ -109,7 +112,8 @@ async function main(): Promise<void> {
     emit: ({ step, message }) => { if (!step) console.log(message); },
   });
   if (run.state !== "COMPLETED") {
-    console.error(run.error ?? "The scan did not finish.");
+    console.error(run.error === null ? "The scan did not finish." : `\nCould not check ${url}`);
+    if (!allowPrivate && run.limitations.some(({ code }) => code === "invalid-target")) console.error("For an address on this computer or network, add --allow-private.");
     if (problem !== null && !(problem instanceof MissingBrowserError)) console.error(problem);
     process.exitCode = 1;
     return;

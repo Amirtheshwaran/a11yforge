@@ -24,7 +24,7 @@
 .site-field input:focus-visible { outline: none; }
 .site-field button { flex: none; min-height: 48px; padding: 0 22px; border: 0; border-radius: 6px; background: var(--ink); color: var(--bg); font: 600 15px var(--sans); cursor: pointer; }
 .site-field button:hover { background: #fff; }
-.site-field button:disabled { opacity: .7; cursor: default; }
+.site-field button[aria-disabled="true"] { opacity: .7; cursor: default; }
 .site-problem { margin: 12px 0 0; font-size: 15px; line-height: 1.6; }
 .site-problem[role="alert"] { color: var(--red); }
 

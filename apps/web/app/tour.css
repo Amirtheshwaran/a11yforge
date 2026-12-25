@@ -1,6 +1,6 @@
 /* The walk through a checked page: one picture that stays, and one stop after the other as the reader scrolls. */
 .spatial-tour { position: relative; height: calc(var(--tour-chapters) * 100svh); background: var(--bg); }
-.tour-sticky { position: sticky; top: 58px; height: calc(100svh - 58px); min-height: 0; overflow: hidden; isolation: isolate; background: radial-gradient(ellipse at 42% 44%, #24232655, transparent 62%), var(--bg); }
+.tour-sticky { position: sticky; top: 58px; height: calc(100svh - 58px); min-height: 0; overflow: hidden; isolation: isolate; background: var(--bg); }
 
 .tour-topline { position: absolute; top: 14px; left: 4%; right: 4%; z-index: 4; display: flex; align-items: center; justify-content: space-between; gap: 28px; pointer-events: none; }
 .tour-topline p { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-dim); font-size: 14px; }
@@ -8,9 +8,9 @@
 .tour-topline p span { margin-left: 10px; }
 .tour-view-controls { display: flex; flex: none; gap: 4px; margin-right: -12px; pointer-events: auto; }
 .tour-view-controls button, .tour-bottom button { min-height: 44px; padding: 6px 12px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--ink-dim); font: 14px var(--sans); cursor: pointer; }
-.tour-view-controls button:hover, .tour-bottom button:hover:not(:disabled) { background: var(--bg-hover); color: var(--ink); }
+.tour-view-controls button:hover, .tour-bottom button:hover:not([aria-disabled="true"]) { background: var(--bg-hover); color: var(--ink); }
 .tour-view-controls button[aria-pressed="true"] { color: var(--ink); text-decoration: underline; text-underline-offset: 5px; }
-.tour-view-controls button:disabled, .tour-bottom button:disabled { opacity: .45; cursor: default; }
+.tour-view-controls button[aria-disabled="true"], .tour-bottom button[aria-disabled="true"] { opacity: .45; cursor: default; }
 
 .tour-stage { position: absolute; inset: 0; z-index: 1; }
 .tour-webgl { position: absolute; inset: 0; opacity: 0; transition: opacity 800ms ease; }

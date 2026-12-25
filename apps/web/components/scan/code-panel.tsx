@@ -14,6 +14,7 @@ function AddressForm({ run, read, problem, onRead }: { run: ExplorationRun; read
   const [address, setAddress] = useState("");
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState(problem);
+  const field = useRef<HTMLInputElement>(null);
 
   async function submit(event: React.FormEvent): Promise<void> {
     event.preventDefault();
@@ -25,6 +26,7 @@ function AddressForm({ run, read, problem, onRead }: { run: ExplorationRun; read
       onRead();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "The repository could not be read.");
+      field.current?.focus();
     } finally {
       setStarting(false);
     }
@@ -37,15 +39,15 @@ function AddressForm({ run, read, problem, onRead }: { run: ExplorationRun; read
     <form className="site-form" onSubmit={(event) => void submit(event)} noValidate aria-busy={starting}>
       <label htmlFor="code-address">Address of the repository</label>
       <div className="site-field">
-        <input id="code-address" type="url" inputMode="url" autoComplete="off" autoCapitalize="none" spellCheck={false} required value={address} onChange={(event) => { setAddress(event.target.value); setError(null); }} aria-invalid={error !== null} aria-describedby={error !== null ? "code-error" : undefined} />
-        <button type="submit" disabled={starting}>Find the lines</button>
+        <input ref={field} id="code-address" type="url" inputMode="url" autoComplete="off" autoCapitalize="none" spellCheck={false} required value={address} onChange={(event) => { setAddress(event.target.value); setError(null); }} aria-invalid={error !== null} aria-describedby={error !== null ? "code-error" : undefined} />
+        <button type="submit" aria-disabled={starting}>Find the lines</button>
       </div>
       {error !== null && <p id="code-error" className="site-problem" role="alert">{error}</p>}
     </form>
     <details className="fix-tech">
       <summary>The code is private, or only on my computer</summary>
       <p>Run A11yForge on that computer. It reads the folder there, and the code does not leave it. Put the folder in place of path/to/the/code:</p>
-      <div className="code-block"><pre tabIndex={0} aria-label="The command"><code>{command}</code></pre><CopyButton text={command} label="Copy command" /></div>
+      <div className="code-block"><pre tabIndex={0} role="group" aria-label="The command"><code>{command}</code></pre><CopyButton text={command} label="Copy command" /></div>
       <p><a href={RUN_LOCALLY_URL}>How to install it</a></p>
     </details>
   </>;
@@ -73,7 +75,7 @@ function Found({ run, report, title, onAgain }: { run: ExplorationRun; report: S
       <summary>How to use the file</summary>
       <p>Is this not your job? Send the file to whoever looks after the site. They will know what to do with it.</p>
       <p>Otherwise, save it in the folder of the project and run this there. Then look at the changes, and check the site again.</p>
-      <div className="code-block"><pre tabIndex={0} aria-label="The command"><code>{command}</code></pre><CopyButton text={command} label="Copy command" /></div>
+      <div className="code-block"><pre tabIndex={0} role="group" aria-label="The command"><code>{command}</code></pre><CopyButton text={command} label="Copy command" /></div>
       <p>Each change was tested on the page in a real browser. This code itself was not built or run.</p>
     </details>}
     <p className="problem-meta">Read {report.files} files of {report.repository}{report.revision !== null && <> at <code>{report.revision.slice(0, 7)}</code></>}.{!report.complete && " Some files were left out because they are too big, or because there are too many."}</p>

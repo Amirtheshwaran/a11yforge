@@ -12,7 +12,7 @@ function PlaceItem({ place, problem }: { place: SourcePlace; problem: Problem })
   return <li>
     <details>
       <summary><code>{file}:{line}</code><span data-ready={changed !== null}>{changed === null ? "By hand" : "Ready"}</span></summary>
-      {changed === null ? <div className="code-block"><pre tabIndex={0} aria-label="The code"><code>{dedent(code)}</code></pre></div> : <CodeChange before={code} after={changed} copyLabel="Copy the change" />}
+      {changed === null ? <div className="code-block"><pre tabIndex={0} role="group" aria-label="The code"><code>{dedent(code)}</code></pre></div> : <CodeChange before={code} after={changed} copyLabel="Copy the change" />}
       {note !== "" && <p className="change-note">{note}</p>}
       {url !== null && <p><a href={url} target="_blank" rel="noreferrer">Open this line in the repository</a></p>}
     </details>

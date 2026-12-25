@@ -100,6 +100,25 @@ for (const profile of profiles) {
   }
 }
 
+// A typing mistake gets a plain answer, and the keyboard is where it can be corrected.
+{
+  const { context, page } = await openContext(profiles[0]);
+  try {
+    await page.goto(`${baseUrl}/`, { waitUntil: "networkidle", timeout: 60_000 });
+    await page.fill("#site-url", "not a website");
+    await page.getByRole("button", { name: "Check my website" }).click();
+    await page.locator("#site-error").waitFor({ timeout: 15_000 });
+    await page.waitForTimeout(300);
+    const { said, focus } = await page.evaluate(() => ({ said: document.getElementById("site-error")?.textContent ?? "", focus: document.activeElement?.id ?? "" }));
+    check("a wrong address gets a plain answer", said.startsWith('"not a website" is not a website address.'), said);
+    check("a wrong address can be corrected right away", focus === "site-url", focus === "" ? "the keyboard focus is lost" : focus);
+  } catch (error) {
+    check("a wrong address gets a plain answer", false, error instanceof Error ? error.message : String(error));
+  } finally {
+    await context.close();
+  }
+}
+
 // One website check through the real form, as a visitor would start it.
 {
   const { context, page, pageErrors } = await openContext(profiles[0]);

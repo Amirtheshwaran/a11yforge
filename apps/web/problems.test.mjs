@@ -113,6 +113,12 @@ describe("the words for one problem", () => {
     assert.equal(statusTextOf(one(finding("region", "/", { fix: fix(others) }))), "The other fixes solve this too.");
     assert.equal(statusTextOf(one(finding("region", "/", { affected: 15, fix: { ...partial, ...others } }))), "The other fixes solve 8 of 15.");
     assert.equal(statusTextOf(one(finding("label", "/"))), "A person has to decide.");
+    for (const code of ["fix-error", "time-budget-exceeded"]) {
+      const [problem] = problemsOf({ findings: [finding("label", "/")], limitations: [{ code, message: "x", pageUrl: `${SITE}/` }] });
+      assert.equal(statusTextOf(problem), "No fix has been tested yet.", "nobody knows whether a person has to decide");
+      const [other] = problemsOf({ findings: [finding("label", "/")], limitations: [{ code, message: "x", pageUrl: `${SITE}/new` }] });
+      assert.equal(statusTextOf(other), "A person has to decide.", "that was another page");
+    }
     assert.equal(statusTextOf(one(finding("", "/", { affected: 0 }))), "");
   });
 
@@ -190,25 +196,37 @@ describe("the headline", () => {
 });
 
 describe("what could not be checked", () => {
+  const limit = (code, message, ...pages) => pages.map((page) => ({ code, message: message.replace("PAGE", `${SITE}${page}`), pageUrl: page === "" ? "" : `${SITE}${page}` }));
+  const read = (limitations, pagesVisited = [`${SITE}/`, `${SITE}/new`]) => limitsOf({ limitations, pagesVisited });
+
   it("says the same thing about several pages once", () => {
-    const gone = (page) => ({ code: "page-unavailable", message: `The server answered 404 for ${SITE}${page}, so there was no usable page to test.`, pageUrl: `${SITE}${page}` });
-    const slow = { code: "time-budget-exceeded", message: "Exploration stopped after the 120-second budget; results cover the pages tested so far.", pageUrl: "" };
-    assert.deepEqual(limitsOf({ limitations: [gone("/a"), slow, gone("/b")] }), [
+    const gone = limit("page-unavailable", "There is no page at PAGE (error 404).", "/a", "/b");
+    const [slow] = limit("time-budget-exceeded", "The time ran out after 120 seconds.", "");
+    assert.deepEqual(read([gone[0], slow, gone[1]]), [
       { text: "2 linked pages answered with an error, so there was nothing to check on them.", pages: [`${SITE}/a`, `${SITE}/b`] },
       { text: slow.message, pages: [] },
     ]);
-    assert.deepEqual(limitsOf({ limitations: [gone("/a")] }), [{ text: gone("/a").message, pages: [] }]);
+    assert.deepEqual(read([gone[0]]), [{ text: gone[0].message, pages: [] }], "the page is in the sentence already");
   });
-});
 
-describe("text whose contrast could not be measured", () => {
-  const limit = (page, message) => ({ code: "undecided-color-contrast", pageUrl: `${SITE}${page}`, message });
+  it("says once that text could not be measured, and with its words for one page", () => {
+    const contrast = limit("undecided-color-contrast", "The contrast of 2 pieces of text could not be measured.", "/", "/new");
+    assert.deepEqual(read([contrast[0]], [`${SITE}/`]), [{ text: contrast[0].message, pages: [] }]);
+    assert.deepEqual(read(contrast), [{ text: "The contrast of some text could not be measured on 2 pages, because there is more than a plain color behind it. Look at it yourself.", pages: contrast.map(({ pageUrl }) => pageUrl) }]);
+  });
 
-  it("is said once for several pages, and with its words for one", () => {
-    const [one, two] = [limit("/", "The contrast of 2 pieces of text could not be measured."), limit("/new", "The contrast of 9 pieces of text could not be measured.")];
-    assert.deepEqual(limitsOf({ limitations: [one] }), [{ text: one.message, pages: [] }]);
-    const [both, ...rest] = limitsOf({ limitations: [one, two] });
-    assert.deepEqual([both.text, both.pages, rest], ["The contrast of some text could not be measured on 2 pages, because there is more than a plain color behind it. Look at it yourself.", [one.pageUrl, two.pageUrl], []]);
+  it("names the page when more than one was checked", () => {
+    const [one] = limit("undecided-video-caption", "Maybe a video has no captions.", "/new");
+    assert.deepEqual(read([one]), [{ text: one.message, pages: [one.pageUrl] }]);
+    assert.deepEqual(read([one], [`${SITE}/new`]), [{ text: one.message, pages: [] }]);
+  });
+
+  it("keeps different things about one page apart, and joins them over several", () => {
+    const here = [...limit("not-pressed", "2 buttons were not pressed.", "/"), ...limit("not-pressed", "1 menu was left closed.", "/")];
+    assert.deepEqual(read(here, [`${SITE}/`]).map(({ text }) => text), ["2 buttons were not pressed.", "1 menu was left closed."]);
+    assert.deepEqual(read([...here, ...limit("not-pressed", "3 buttons were not pressed.", "/new")]), [
+      { text: "Not every button and menu was tried on 2 pages. Try the others yourself with the keyboard.", pages: [`${SITE}/`, `${SITE}/new`] },
+    ]);
   });
 });
 

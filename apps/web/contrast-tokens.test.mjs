@@ -4,16 +4,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/**
- * Design-token contrast guard (rules.md #23: A11yForge itself must hold
- * 0 serious/critical axe findings).
- *
- * Every secondary text token must meet WCAG AA (4.5:1) against every
- * dark surface it can appear on. This is what keeps small muted labels,
- * help text, placeholders, and footer metadata axe-clean after any
- * token tweak. It guards token values only; rendered pages are still
- * verified with real axe runs.
- */
+/** A11yForge has to pass its own checks: all text can be read, and that can be measured. */
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CSS_PATH = join(HERE, "app", "globals.css");
@@ -37,19 +28,20 @@ function contrast(a, b) {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-describe("design token contrast", () => {
-  it("secondary text tokens meet 4.5:1 on all dark surfaces", async () => {
-    const css = await readFile(CSS_PATH, "utf8");
-    const surfaces = [token(css, "bg"), token(css, "bg-raised")];
-    for (const text of ["ink", "ink-dim", "ink-faint"]) {
-      const fg = token(css, text);
-      for (const bg of surfaces) {
-        const ratio = contrast(fg, bg);
-        assert.ok(
-          ratio >= 4.5,
-          `--${text} (${fg}) on ${bg} is ${ratio.toFixed(2)}:1, need >= 4.5:1`,
-        );
+const css = await readFile(CSS_PATH, "utf8");
+
+describe("the colors", () => {
+  it("can be read as text on every background: at least 4.5 to 1", () => {
+    for (const text of ["ink", "ink-dim", "ink-faint", "amber", "red", "green", "spark"]) {
+      for (const background of ["bg", "bg-raised", "bg-sunken", "bg-hover"]) {
+        const ratio = contrast(token(css, text), token(css, background));
+        assert.ok(ratio >= 4.5, `--${text} on --${background} is only ${ratio.toFixed(2)} to 1`);
       }
     }
+  });
+
+  it("have nothing behind the page that would keep a check from measuring them", () => {
+    const body = /\nbody \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    assert.match(body, /background: var\(--bg\);/);
   });
 });

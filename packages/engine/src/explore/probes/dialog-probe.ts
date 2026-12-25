@@ -27,9 +27,8 @@ export interface DialogOpener {
   announced: boolean;
 }
 
-/** Runs inside the page: buttons that may open a dialog, the likeliest first. */
-export function listDialogOpeners(): DialogOpener[] {
-  const MAX_OPENERS = 10;
+/** Runs inside the page: buttons that may open a dialog, the likeliest first, and the names of those that are better left alone. */
+export function listDialogOpeners(): { openers: DialogOpener[]; risky: string[] } {
   const RISKY = /\b(add|remove|delete|clear|empty|buy|pay|order|purchase|donate|book|reserve|subscribe|unsubscribe|sign ?out|log ?out|send|submit|post|publish|save|confirm|accept|agree|allow|reject|decline|deny|consent|download|print|call|share|like|follow|vote|report|upload|install|reset|restore|cancel)\b/i;
   const tools = window.__a11yforge;
   const announcesDialog = (el: Element): boolean => {
@@ -42,6 +41,7 @@ export function listDialogOpeners(): DialogOpener[] {
   };
   const names = new Set<string>();
   const openers: DialogOpener[] = [];
+  const risky: string[] = [];
   for (const el of tools.tabStops()) {
     const button = el as HTMLButtonElement;
     const announced = announcesDialog(el);
@@ -52,11 +52,12 @@ export function listDialogOpeners(): DialogOpener[] {
     // Menus and expandable sections have their own check.
     const expands = el.hasAttribute("aria-expanded") && !announced;
     if (submits || changesPage || expands || el.localName === "summary" || el.getAttribute("aria-disabled") === "true") continue;
-    if (RISKY.test(facts.name) || names.has(facts.label)) continue;
+    if (names.has(facts.label)) continue;
     names.add(facts.label);
-    openers.push({ selector: facts.selector, label: facts.label, announced });
+    if (RISKY.test(facts.name)) risky.push(facts.name.length > 40 ? `${facts.name.slice(0, 39).trimEnd()}…` : facts.name);
+    else openers.push({ selector: facts.selector, label: facts.label, announced });
   }
-  return openers.sort((a, b) => Number(b.announced) - Number(a.announced)).slice(0, MAX_OPENERS);
+  return { openers: openers.sort((a, b) => Number(b.announced) - Number(a.announced)), risky };
 }
 
 export interface DialogFacts extends ElementFacts {
@@ -274,9 +275,11 @@ export async function checkDialog(ctx: ProbeContext, page: Page, dialog: DialogF
 }
 
 const MAX_DIALOGS = 3;
+const MAX_OPENERS = 10;
 
 export const dialogProbe: AccessibilityProbe = {
   id: PROBE_ID,
+  name: "the check of dialogs",
   doing: "Opening dialogs and checking them with the keyboard.",
   pressesControls: true,
   applicable: (surface) => surface.dialogCount > 0 || surface.buttonCount > 0,
@@ -298,9 +301,12 @@ export const dialogProbe: AccessibilityProbe = {
       if (!closed) page = await ctx.freshPage();
     }
 
-    for (const opener of await page.evaluate(listDialogOpeners)) {
+    const { openers, risky } = await page.evaluate(listDialogOpeners);
+    let tried = 0;
+    for (const opener of openers.slice(0, MAX_OPENERS)) {
       ctx.checkCancelled();
       if (dialogs >= MAX_DIALOGS || ctx.outOfTime()) break;
+      tried += 1;
       const opened = await pressOpener(page, opener);
       if (opened === null) continue;
       pressed += 1;
@@ -317,6 +323,13 @@ export const dialogProbe: AccessibilityProbe = {
         if (closed) continue;
       }
       page = await ctx.freshPage();
+    }
+
+    const left = openers.length - tried;
+    if (left > 0) ctx.limit("not-pressed", `${plural(left, "more button")} that may open a dialog ${left === 1 ? "was" : "were"} not pressed.`);
+    if (risky.length > 0) {
+      const [they, them] = risky.length === 1 ? ["it", "it"] : ["they", "them"];
+      ctx.limit("not-pressed", `${plural(risky.length, "button was", "buttons were")} not pressed, because ${they} may do something for real: ${listOf(risky.map((name) => `"${name}"`))}. Try ${them} yourself with the keyboard.`);
     }
 
     if (results.length > 0) return results;

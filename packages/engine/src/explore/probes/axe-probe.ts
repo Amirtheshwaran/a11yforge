@@ -104,6 +104,7 @@ const MAX_SCROLLED_SHOTS = 4;
 
 export const axeProbe: AccessibilityProbe = {
   id: "page-axe-scan",
+  name: "the automated rules",
   doing: "Checking the page against the automated accessibility rules.",
   pressesControls: false,
   applicable: () => true,

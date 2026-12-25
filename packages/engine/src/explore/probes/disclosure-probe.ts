@@ -45,9 +45,8 @@ export interface Expandable extends ElementFacts, DisclosureCandidate {
 
 /** Runs inside the page: controls that say they can expand. */
 export function listExpandables(): Expandable[] {
-  const MAX_CANDIDATES = 10;
   const tools = window.__a11yforge;
-  return tools.queryAll("[aria-expanded]").filter((el) => tools.isRendered(el) && !el.matches(":disabled")).slice(0, MAX_CANDIDATES).map((el) => {
+  return tools.queryAll("[aria-expanded]").filter((el) => tools.isRendered(el) && !el.matches(":disabled")).map((el) => {
     const type = el.getAttribute("type");
     const inForm = el.closest("form") !== null;
     const controls = el.getAttribute("aria-controls") ?? "";
@@ -86,6 +85,7 @@ export function readExpandState(id: number): ExpandState {
 }
 
 const PROBE_ID = "disclosure-popup";
+const MAX_CONTROLS = 10;
 const changed = (a: ExpandState, b: ExpandState): boolean => a.expanded !== b.expanded || a.shown !== b.shown;
 
 async function stateAfter(page: Page, id: number, before: ExpandState): Promise<ExpandState> {
@@ -126,6 +126,7 @@ export async function pressExpandable(page: Page, control: Expandable): Promise<
 
 export const disclosureProbe: AccessibilityProbe = {
   id: PROBE_ID,
+  name: "the check of menus and expandable sections",
   doing: "Opening menus and expandable sections with the keyboard.",
   pressesControls: true,
   applicable: (surface) => surface.disclosureCount > 0,
@@ -136,21 +137,25 @@ export const disclosureProbe: AccessibilityProbe = {
     const { page } = ctx;
     const mouseOnly: Expandable[] = [];
     const silent: { control: Expandable; says: string }[] = [];
+    const unclear: string[] = [];
+    const inert: string[] = [];
     let tested = 0;
-    let skipped = 0;
+    let looked = 0;
 
-    for (const control of await page.evaluate(listExpandables)) {
+    const controls = await page.evaluate(listExpandables);
+    for (const control of controls.slice(0, MAX_CONTROLS)) {
       ctx.checkCancelled();
       if (ctx.outOfTime()) break;
+      looked += 1;
       const verdict = safetyVerdict(control);
       if (!verdict.safe) {
-        skipped += 1;
+        unclear.push(control.label);
         trace.record("disclosure-skipped", `Did not press ${control.label} because ${verdict.reason}.`);
         continue;
       }
       const { before, after, with: worked } = await pressExpandable(page, control);
       if (worked === null) {
-        skipped += 1;
+        inert.push(control.label);
         trace.record("disclosure-unchanged", `${control.label} did not open with the keyboard or the mouse.`);
         continue;
       }
@@ -167,6 +172,17 @@ export const disclosureProbe: AccessibilityProbe = {
       }
       await page.keyboard.press("Escape");
       if (changed(before, await stateAfter(page, control.id, after)) && (await page.evaluate(focusById, control.id))) await page.keyboard.press("Enter");
+    }
+
+    const left = controls.length - looked;
+    if (left > 0) ctx.limit("not-pressed", `${plural(left, "more menu or section was", "more menus or sections were")} not opened.`);
+    if (unclear.length > 0) {
+      const [its, it, are] = unclear.length === 1 ? ["its", "it", "it is"] : ["their", "them", "they are"];
+      ctx.limit("not-pressed", `${plural(unclear.length, "menu or section was", "menus or sections were")} left closed, because ${its} code does not say whether ${are} safe to press: ${listOf(unclear)}. Try ${it} yourself with the keyboard.`);
+    }
+    if (inert.length > 0) {
+      const [were, it] = inert.length === 1 ? ["it was", "it"] : ["they were", "them"];
+      ctx.limit("not-pressed", `${plural(inert.length, "menu or section", "menus or sections")} did not react when ${were} pressed, so nothing is known about ${it}: ${listOf(inert)}.`);
     }
 
     const results: ProbeResult[] = [];
@@ -201,14 +217,14 @@ export const disclosureProbe: AccessibilityProbe = {
     }
     if (results.length > 0) return results;
 
-    const left = skipped === 0 ? "" : ` ${plural(skipped, "more was", "more were")} left alone, because pressing ${skipped === 1 ? "it" : "them"} was not clearly safe or did nothing.`;
+    const skipped = unclear.length + inert.length;
     return [buildProbeResult(ctx, {
       probeId: PROBE_ID,
       status: tested === 0 ? "not-tested" : "passed",
       title: tested === 0 ? "Menus and expandable sections could not be tested." : `Opened ${plural(tested, "menu or section", "menus and sections")} with the keyboard.`,
       humanSummary: tested === 0
         ? `The page has ${plural(skipped, "control")} that can expand, but none could be opened safely, so ${skipped === 1 ? "it was" : "they were"} left alone.`
-        : `${tested === 1 ? "It" : "Each"} opened with the keyboard and told screen readers.${left}`,
+        : `${tested === 1 ? "It" : "Each"} opened with the keyboard and told screen readers.`,
       actionTrace: trace.steps,
       startedAt,
     })];

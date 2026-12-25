@@ -29,8 +29,7 @@
 body {
   margin: 0;
   overflow-x: clip;
-  background: radial-gradient(120% 90% at 70% -10%, #f5f2ea0b, transparent 55%), radial-gradient(100% 80% at 50% 110%, #f5f2ea08, transparent 60%), var(--bg);
-  background-attachment: fixed;
+  background: var(--bg);
   color: var(--ink);
   font: 15px/1.55 var(--sans);
   -webkit-font-smoothing: antialiased;

@@ -4,7 +4,10 @@ import { createServer } from "node:http";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runExploration } from "./orchestrator.js";
+import { ALL_PROBES, runExploration, type RunExplorationOptions } from "./orchestrator.js";
+import { whyUnavailable } from "./unavailable.js";
+
+type LiveEvent = Parameters<NonNullable<RunExplorationOptions["emit"]>>[0];
 
 describe("visual evidence at access boundaries", () => {
   const server = createServer((request, response) => {
@@ -14,6 +17,13 @@ describe("visual evidence at access boundaries", () => {
       return;
     }
     if (request.url === "/stalled") return; // No document is committed.
+    if (request.url === "/late") {
+      setTimeout(() => {
+        response.writeHead(200, { "content-type": "text/html" });
+        response.end('<!doctype html><html lang="en"><head><title>Late</title></head><body><main><h1>Late</h1><button type="button">Details</button><button aria-expanded="false">More</button><div role="tablist"><button role="tab">One</button></div></main></body></html>');
+      }, 4_900);
+      return;
+    }
     if (request.url === "/before-stall") {
       response.writeHead(200, { "content-type": "text/html", "content-security-policy": "script-src 'none'" });
       response.end('<!doctype html><html lang="en"><head><title>First page</title></head><body><main><h1>First page</h1><a href="/stalled">Next</a></main></body></html>');
@@ -59,6 +69,7 @@ describe("visual evidence at access boundaries", () => {
       const run = await runExploration({ runId, entryUrl: `${origin}${path}`, runsDir, allowPrivate: true, policy: { maxPages: 1 } });
       assert.equal(run.state, "COMPLETED");
       assert.equal(run.limitations[0]?.code, code);
+      assert.equal(run.limitations[0]?.message, path === "/entry" ? "This site leads to a sign-in page. This check does not sign in, so it stopped there." : whyUnavailable(403, `${origin}${path}`));
       assert.equal(run.screenshots.length, 1);
       assert.equal(run.pageCaptures?.[0]?.screenshot, run.screenshots[0]);
       assert.equal(run.pageCaptures?.[0]?.pageUrl, `${origin}${path === "/entry" ? "/sign-in" : path}`);
@@ -69,6 +80,14 @@ describe("visual evidence at access boundaries", () => {
       assert.ok(image.length > 1000);
     });
   }
+  it("explains an address that it does not open, without starting a browser", async () => {
+    for (const [entryUrl, reason] of [["not a website", /^"not a website" is not a website address\.$/], [`${origin}/public`, /^127\.0\.0\.1 is not on the public internet/]] as const) {
+      const run = await runExploration({ runId: "refused", entryUrl, runsDir, allowPrivate: false });
+      assert.equal(run.state, "FAILED");
+      assert.match(run.error ?? "", reason);
+      assert.deepEqual([run.target.entryUrl, run.pagesVisited, run.screenshots], [entryUrl, [], []]);
+    }
+  });
   it("honors a zero screenshot budget at a sign-in boundary", async () => {
     const run = await runExploration({ runId: "no-capture-budget", entryUrl: `${origin}/entry`, runsDir, allowPrivate: true, policy: { maxPages: 1, maxScreenshots: 0 } });
     assert.equal(run.limitations[0]?.code, "authentication-required");
@@ -76,14 +95,37 @@ describe("visual evidence at access boundaries", () => {
     assert.deepEqual(run.probeResults, []);
   });
   it("captures every visited page even when axe cannot run and the screenshot budget is tight", async () => {
-    const run = await runExploration({ runId: "independent-captures", entryUrl: `${origin}/public`, runsDir, allowPrivate: true, policy: { maxPages: 2, maxScreenshots: 2, maxTabStepsPerPage: 3 } });
+    const events: LiveEvent[] = [];
+    const problems: unknown[] = [];
+    const run = await runExploration({
+      runId: "independent-captures", entryUrl: `${origin}/public`, runsDir, allowPrivate: true, policy: { maxPages: 2, maxScreenshots: 2, maxTabStepsPerPage: 3 },
+      emit: (event) => events.push(event), onProblem: (problem) => problems.push(problem),
+    });
     assert.equal(run.state, "COMPLETED");
     assert.deepEqual(run.pagesVisited, [`${origin}/public`, `${origin}/second`]);
     assert.equal(run.screenshots.length, 2);
     assert.equal(run.pageCaptures?.length, 2);
     assert.deepEqual(run.pageCaptures?.map((capture) => capture.pageUrl), run.pagesVisited);
     assert.ok(run.pageCaptures?.every((capture) => run.screenshots.includes(capture.screenshot)));
-    assert.ok(run.limitations.some((limitation) => limitation.code === "probe-error"));
+    const broken = run.limitations.filter((limitation) => limitation.code === "probe-error");
+    assert.deepEqual(broken.map(({ message, pageUrl }) => [message, pageUrl]), run.pagesVisited.map((url) => ["One check broke off, so these results say nothing about it: the automated rules.", url]));
+    assert.equal(problems.length, 2, "whoever runs the server can see what went wrong");
+    const rules = events.filter(({ stage, step }) => stage === "scanning" && !step);
+    assert.deepEqual([...new Set(rules.map(({ status }) => status))], ["running", "failed"], "a check that broke off has not finished");
+    assert.ok(events.some(({ stage, status }) => stage === "interacting" && status === "passed"), "the others have");
+  });
+  it("names every check that there was no time for", async () => {
+    const events: LiveEvent[] = [];
+    const run = await runExploration({ runId: "late", entryUrl: `${origin}/late`, runsDir, allowPrivate: true, policy: { maxPages: 1, maxDurationMs: 5_000 }, emit: (event) => events.push(event) });
+    assert.equal(run.state, "COMPLETED");
+    const limit = run.limitations.find(({ code }) => code === "time-budget-exceeded");
+    assert.match(limit?.message ?? "", /^The time ran out after 5 seconds, so this may be incomplete: /);
+    assert.equal(limit?.pageUrl, `${origin}/late`);
+    const done = new Set(run.probeResults.map(({ probeId }) => probeId));
+    const missing = ALL_PROBES.filter(({ id }) => !done.has(id));
+    assert.ok(missing.length > 0);
+    for (const { name } of missing) assert.ok(limit?.message.includes(name), `${name} in: ${limit?.message}`);
+    assert.ok(!events.some(({ stage, status }) => (stage === "interacting" || stage === "scanning") && status === "passed"), "nothing was finished");
   });
   it("retains visible partial content on navigation timeout without claiming it was tested", async () => {
     const run = await runExploration({ runId: "partial-navigation", entryUrl: `${origin}/partial`, runsDir, allowPrivate: true, policy: { maxPages: 1, navigationTimeoutMs: 1000 } });

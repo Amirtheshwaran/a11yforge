@@ -20,7 +20,7 @@ function Lines({ kind, text }: ChangedFile["runs"][number]): React.JSX.Element {
 function ChangedCode({ diff }: { diff: string }): React.JSX.Element {
   return <>{changedFiles(diff).map(({ file, runs }) => <figure key={file} className="code-block change-file">
     <figcaption>{file}</figcaption>
-    <pre tabIndex={0} aria-label={`The change to ${file}`}><code>{runs.map((run, index) => <Lines key={index} {...run} />)}</code></pre>
+    <pre tabIndex={0} role="group" aria-label={`The change to ${file}`}><code>{runs.map((run, index) => <Lines key={index} {...run} />)}</code></pre>
   </figure>)}</>;
 }
 
@@ -110,7 +110,7 @@ export function RepairRecordView({ record, children }: { record: RepairRecord; c
         <p className="part-note">Asked how sure it is, it answered {Math.round(diagnosis.confidence * 100)}%. That is a guess of its own, not a measurement.</p>
         {code.length > 0 && <details className="fix-tech">
           <summary>The code that it was shown next</summary>
-          {code.map(({ file, line, text }) => <figure key={file} className="code-block change-file"><figcaption>{file}{line > 1 && `, from line ${line}`}</figcaption><pre tabIndex={0} aria-label={`The code of ${file}`}><code>{text}</code></pre></figure>)}
+          {code.map(({ file, line, text }) => <figure key={file} className="code-block change-file"><figcaption>{file}{line > 1 && `, from line ${line}`}</figcaption><pre tabIndex={0} role="group" aria-label={`The code of ${file}`}><code>{text}</code></pre></figure>)}
         </details>}
       </li>}
       {tries.map((own, index) => <Try key={index} record={record} own={own} index={index} />)}

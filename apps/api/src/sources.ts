@@ -93,7 +93,7 @@ export function registerSourceRoutes(app: FastifyInstance, limits: ApiLimits): v
   app.get<{ Params: { runId: string } }>("/explorations/:runId/source", async (request, reply) => {
     const { runId } = request.params;
     const scan = await findFinishedScan(runId);
-    if (scan === null) return reply.status(404).send({ error: "Unknown exploration run." });
+    if (scan === null) return reply.status(404).send({ error: "There is no such check." });
     return reply.send(active.get(runId) ?? await readSaved(scan.directory));
   });
 }

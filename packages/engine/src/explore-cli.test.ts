@@ -18,7 +18,11 @@ describe("the command line", () => {
     });
   });
   before(async () => {
-    site = await openTestSite({ "/": PAGE });
+    site = await openTestSite({
+      "/": PAGE,
+      "/first": pageOf('<a href="/second">Second</a> <a href="/gone">Gone</a>'),
+      "/second": pageOf('<button type="button">Buy now</button>'),
+    });
     folder = await mkdtemp(join(tmpdir(), "a11yforge-cli-"));
     await writeFile(join(folder, "index.html"), PAGE);
   });
@@ -48,6 +52,20 @@ describe("the command line", () => {
 
   it("can fail a build", async () => {
     assert.equal((await run("--url", `${site.origin}/`, "--allow-private", "--strict")).code, 1);
+  });
+
+  it("says which page something could not be checked on, and nothing twice", async () => {
+    const { output } = await run("--url", `${site.origin}/first`, "--allow-private");
+    assert.match(output, new RegExp(`- 1 button was not pressed, because it may do something for real: "Buy now".*\\n +${site.origin}/second\\n`), output);
+    assert.match(output, new RegExp(`- There is no page at ${site.origin}/gone \\(error 404\\)\\.\\n(?! +http)`), output);
+  });
+
+  it("says how to check a site on this computer", async () => {
+    const { code, output } = await run("--url", `${site.origin}/`);
+    assert.equal(code, 1);
+    assert.match(output, /127\.0\.0\.1 is not on the public internet/);
+    assert.match(output, /--allow-private/);
+    assert.equal(output.match(/not on the public internet/g)?.length, 1, output);
   });
 
   it("says when there is no code to read", async () => {

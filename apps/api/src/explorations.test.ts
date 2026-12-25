@@ -20,7 +20,6 @@ function finishedRun(runId: string): ExplorationRun {
       targetId: runId,
       entryUrl: "https://example.com/",
       normalizedUrl: "https://example.com/",
-      origin: "https://example.com",
       createdAt: new Date().toISOString(),
       policy: { maxPages: 3, maxDurationMs: 120_000, maxTabStepsPerPage: 25, maxScreenshots: 8, navigationTimeoutMs: 20_000 },
     },
@@ -67,6 +66,7 @@ describe("exploration routes", () => {
     const app = buildServer();
     const missing = await app.inject({ method: "POST", url: "/explorations", payload: {} });
     assert.equal(missing.statusCode, 400);
+    assert.deepEqual(missing.json(), { error: "Enter a website address to check." });
     const badPages = await app.inject({ method: "POST", url: "/explorations", payload: { url: "https://example.com/", maxPages: 99 } });
     assert.equal(badPages.statusCode, 400);
     const file = await app.inject({ method: "POST", url: "/explorations", payload: { url: "file:///etc/passwd" } });
@@ -80,6 +80,7 @@ describe("exploration routes", () => {
     const app = buildServer();
     const unknown = await app.inject({ method: "GET", url: "/explorations/nope" });
     assert.equal(unknown.statusCode, 404);
+    assert.deepEqual(unknown.json(), { error: "There is no such check." });
 
     const start = await app.inject({ method: "POST", url: "/explorations", payload: { url: "https://example.com/" } });
     const { runId } = start.json() as { runId: string };
@@ -165,6 +166,7 @@ describe("exploration routes", () => {
     const cancel = await app.inject({ method: "POST", url: `/explorations/${runId}/cancel` });
     assert.equal(cancel.statusCode, 200);
     assert.equal((cancel.json() as { status: string }).status, "cancelled");
+    assert.match((await app.inject({ method: "GET", url: `/explorations/${runId}/events` })).body, /"message":"The check was cancelled\."/);
     gate.release?.();
   });
 

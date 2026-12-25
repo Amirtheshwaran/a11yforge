@@ -40,6 +40,7 @@ export function LiveScan({ runId, url, events, connected, onCancelled }: {
   const [error, setError] = useState<string | null>(null);
 
   async function cancel(): Promise<void> {
+    if (cancelling) return;
     setCancelling(true);
     setError(null);
     try {
@@ -57,7 +58,7 @@ export function LiveScan({ runId, url, events, connected, onCancelled }: {
         <h1>Checking {shortOf(url)}</h1>
         <p>This is the page in our own browser. Most checks take less than a minute.</p>
       </div>
-      <button type="button" className="quiet-button" onClick={() => void cancel()} disabled={cancelling}>{cancelling ? "Cancelling…" : "Cancel"}</button>
+      <button type="button" className="quiet-button" onClick={() => void cancel()} aria-disabled={cancelling}>{cancelling ? "Cancelling…" : "Cancel"}</button>
     </header>
     <div className="live-body">
       <figure className="live-screen">

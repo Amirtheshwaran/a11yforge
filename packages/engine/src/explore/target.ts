@@ -104,6 +104,16 @@ export function ipIsBlocked(ip: string): boolean {
   return false;
 }
 
+/** Why a name could not be looked up. Only one of the reasons is a wrong address. */
+export function lookupProblem(code: string | undefined, hostname: string): string {
+  return code === "ENOTFOUND"
+    ? `There is no website at ${hostname}. Check the spelling.`
+    : `This server could not look up ${hostname} just now. Try again in a minute.`;
+}
+
+const notPublic = (hostname: string): string =>
+  `${hostname} is not on the public internet, so this server does not open it. To check a site on your own computer, run A11yForge there with ${ALLOW_PRIVATE_TARGETS_ENV}=true in its .env file.`;
+
 export interface ValidatedTarget {
   /** Canonical fetchable URL (credentials stripped — none are allowed). */
   normalizedUrl: string;
@@ -134,19 +144,19 @@ export async function validateTargetUrl(
   try {
     parsed = new URL(raw.trim());
   } catch {
-    throw new TargetRejectedError("invalid-url", `That address could not be understood: ${raw}`);
+    throw new TargetRejectedError("invalid-url", `"${raw.trim()}" is not a website address.`);
   }
 
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
     throw new TargetRejectedError(
       "unsupported-scheme",
-      `Only http and https addresses can be tested (received "${parsed.protocol}").`,
+      "Only addresses that start with http:// or https:// can be checked.",
     );
   }
   if (parsed.username !== "" || parsed.password !== "") {
     throw new TargetRejectedError(
       "credentials-present",
-      "Addresses containing login credentials cannot be tested.",
+      "An address with a user name or password in it cannot be checked. Leave that part out.",
     );
   }
 
@@ -164,7 +174,7 @@ export async function validateTargetUrl(
     if (ipIsBlocked(literal) && !allowPrivate) {
       throw new TargetRejectedError(
         "blocked-address",
-        "That address points to a private or non-routable network, which cannot be tested on this server.",
+        notPublic(literal),
       );
     }
     return { normalizedUrl, origin, hostname, addresses: [] };
@@ -178,24 +188,18 @@ export async function validateTargetUrl(
   try {
     const resolved = await lookup(hostname, { all: true });
     addresses = resolved.map((entry) => entry.address);
-  } catch {
-    throw new TargetRejectedError(
-      "unresolvable-host",
-      `That website could not be reached (DNS did not resolve "${hostname}").`,
-    );
+  } catch (error) {
+    throw new TargetRejectedError("unresolvable-host", lookupProblem((error as NodeJS.ErrnoException).code, hostname));
   }
   if (addresses.length === 0) {
-    throw new TargetRejectedError(
-      "unresolvable-host",
-      `That website could not be reached (DNS did not resolve "${hostname}").`,
-    );
+    throw new TargetRejectedError("unresolvable-host", lookupProblem("ENOTFOUND", hostname));
   }
   // Every resolved address must be publicly routable — one private record
   // in the set is enough to reject (DNS rebinding protection).
   if (!allowPrivate && addresses.some((address) => ipIsBlocked(unwrapIpv6(address)))) {
     throw new TargetRejectedError(
       "private-targets-disabled",
-      "That address resolves to a private or internal network, which cannot be tested on this server.",
+      notPublic(hostname),
     );
   }
   return { normalizedUrl, origin, hostname, addresses };
@@ -217,7 +221,7 @@ export function createTargetGuard(options: ValidateTargetOptions = {}): {
     try {
       host = new URL(url).hostname.toLowerCase();
     } catch {
-      return { ok: false, reason: `That address could not be understood: ${url}` };
+      return { ok: false, reason: `"${url}" is not a website address.` };
     }
     const cached = verdicts.get(host);
     if (cached !== undefined) return cached;
@@ -228,7 +232,7 @@ export function createTargetGuard(options: ValidateTargetOptions = {}): {
       return verdict;
     } catch (error) {
       const reason =
-        error instanceof TargetRejectedError ? error.message : "That address cannot be tested.";
+        error instanceof TargetRejectedError ? error.message : "That address cannot be checked.";
       const verdict = { ok: false, reason };
       verdicts.set(host, verdict);
       return verdict;

@@ -114,6 +114,7 @@ function focusNextAfter({ after, visited }: { after: number[]; visited: number[]
 
 export const keyboardProbe: AccessibilityProbe = {
   id: "keyboard-traversal",
+  name: "the walk through the page with the Tab key",
   doing: "Pressing Tab through the page to see where keyboard focus goes.",
   pressesControls: false,
   applicable: (surface) => surface.keyboardOrderSize > 0,
@@ -132,6 +133,8 @@ export const keyboardProbe: AccessibilityProbe = {
     let focusShots = 0;
     let checkedForVisibility = 0;
     let pixelChecks = 0;
+    let beyondChecks = 0;
+    const moving: string[] = [];
     let presses = 0;
     let staying = 0;
     let nowhere = 0;
@@ -150,10 +153,14 @@ export const keyboardProbe: AccessibilityProbe = {
       const hiding = await page.evaluate(findHiding, stop.id);
       const place = hiding === null ? undefined : hidden.get(hiding.frame?.id ?? hiding.part);
       if (place === undefined) {
-        if (pixelChecks >= MAX_PIXEL_CHECKS) return;
+        if (pixelChecks >= MAX_PIXEL_CHECKS) {
+          beyondChecks += 1;
+          return;
+        }
         pixelChecks += 1;
         const shows = await focusShows(page, stop);
         if (shows === "unclear") {
+          moving.push(stop.label);
           trace.record("focus-unclear", `The page keeps moving around ${stop.label}, so whether focus can be seen there was not judged.`);
           return;
         }
@@ -280,6 +287,9 @@ export const keyboardProbe: AccessibilityProbe = {
       }
       await visit(next);
     }
+
+    if (beyondChecks > 0) ctx.limit("focus-not-judged", `Whether keyboard focus can be seen was not checked on ${plural(beyondChecks, "more control")}, because there are so many of them.`);
+    if (moving.length > 0) ctx.limit("focus-not-judged", `Whether keyboard focus can be seen could not be judged on ${plural(moving.length, "control")}, because the page keeps moving there: ${listOf(moving)}. Press Tab and look yourself.`);
 
     if (unseen.length > 0) {
       const names = listOf(unseen.map(({ stop }) => stop.label));

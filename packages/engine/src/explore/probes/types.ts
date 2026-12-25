@@ -36,6 +36,8 @@ export interface ProbeContext {
 
 export interface AccessibilityProbe {
   id: string;
+  /** What it is called when it could not finish, as in "This may be incomplete: the check of dialogs." */
+  name: string;
   /** What the visitor is told while it runs. */
   doing: string;
   /** True when it presses controls, and so runs in a practice tab. */
