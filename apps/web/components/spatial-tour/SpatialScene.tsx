@@ -4,8 +4,9 @@ import { Component, type ReactNode, type RefObject, useEffect, useMemo, useRef, 
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Line, RoundedBox } from "@react-three/drei";
 import * as THREE from "three";
-import type { TourChapter, TourModel } from "../../lib/tour-model";
+import type { TourChapter, TourMarker, TourModel } from "../../lib/tour-model";
 import { tourSegment } from "../../lib/tour-model";
+import { boundsOf } from "../../lib/overlay";
 import { highlightToPlane } from "../../lib/scene-model";
 import { fitCaptureDistance, followProgress } from "../../lib/tour-motion";
 
@@ -16,7 +17,7 @@ export interface TourMotion {
   wake: (() => void) | null;
   present: ((progress: number) => void) | null;
 }
-interface Props { model: TourModel; motion: RefObject<TourMotion>; onFail: () => void; onReady: () => void; onSelect: (findingId: string) => void }
+interface Props { model: TourModel; motion: RefObject<TourMotion>; onFail: () => void; onReady: () => void; onSelect: (problemId: string) => void }
 
 class SceneBoundary extends Component<{ children: ReactNode; onFail: () => void }, { failed: boolean }> {
   state = { failed: false };
@@ -47,10 +48,14 @@ function frameFor(chapter: TourChapter, texture: THREE.Texture | undefined, aspe
   const home = fitCaptureDistance(10, height, aspect, mobile ? 43 : 40, mobile ? 0.88 : 0.52, mobile ? 0.82 : 0.68);
   const hasSource = chapter.source !== null ? 1 : 0;
   let x = 0, y = 0, distance = home;
-  if (chapter.highlight !== null) {
-    const measured = highlightToPlane(chapter.highlight, { width: 10, height });
+  const marked = chapter.kind === "overview" || chapter.kind === "summary" ? null : boundsOf(chapter.markers.map(({ box }) => box));
+  if (marked !== null) {
+    const measured = highlightToPlane(marked, { width: 10, height });
     x = measured.center.x; y = measured.center.y;
     distance = Math.min(home, Math.max(6.5, measured.rect.height * 2.5, measured.rect.width / Math.max(0.5, aspect * (mobile ? 0.5 : 0.37))));
+    // From far enough away, the whole page is in view and there is nothing to pan to.
+    const zoomed = Math.min(1, (home - distance) / (home * 0.25));
+    x *= zoomed; y *= zoomed;
   }
   if (chapter.kind === "interaction" && chapter.focusSteps.length > 1) {
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -72,37 +77,76 @@ function frameFor(chapter: TourChapter, texture: THREE.Texture | undefined, aspe
   };
 }
 
-function Marker({ chapterIndex, box, number, findingId, height, motion, onSelect, focused }: {
-  chapterIndex: number; box: TourChapter["markers"][number]["box"]; number: number; findingId: string;
-  height: number; motion: RefObject<TourMotion>; onSelect: Props["onSelect"]; focused: boolean;
-}): React.JSX.Element {
-  const mesh = useRef<THREE.Mesh>(null);
-  const outline = useRef<THREE.Line>(null);
-  const geometry = useMemo(() => {
-    const { rect } = highlightToPlane(box, { width: 10, height });
-    const corners = [rect.x, rect.y, 0.055, rect.x + rect.width, rect.y, 0.055,
-      rect.x + rect.width, rect.y + rect.height, 0.055, rect.x, rect.y + rect.height, 0.055, rect.x, rect.y, 0.055];
-    const line = new THREE.BufferGeometry(); line.setAttribute("position", new THREE.Float32BufferAttribute(corners, 3)); return line;
-  }, [box, height]);
-  const line = useMemo(() => new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: "#e5a93c", transparent: true, depthTest: false })), [geometry]);
-  useEffect(() => () => { geometry.dispose(); line.material.dispose(); }, [geometry, line]);
-  const { center } = highlightToPlane(box, { width: 10, height });
-  useFrame(() => {
-    const proximity = focused ? Math.max(0, 1 - Math.abs(motion.current.current - chapterIndex)) : 0;
-    const material = mesh.current?.material as THREE.MeshBasicMaterial | undefined;
-    if (material !== undefined) material.opacity = 0.2 + 0.8 * proximity;
-    if (outline.current !== null) {
-      const mat = outline.current.material as THREE.LineBasicMaterial;
-      mat.opacity = proximity * 0.95;
-      outline.current.geometry.setDrawRange(0, Math.max(0, Math.ceil(proximity * 5)));
-    }
+const AMBER = "#e5a93c";
+type Point = [number, number, number];
+
+function badgeTexture(number: number): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas"); canvas.width = 128; canvas.height = 128;
+  const ctx = canvas.getContext("2d");
+  if (ctx !== null) {
+    ctx.fillStyle = "#0b0b0d"; ctx.beginPath(); ctx.arc(64, 64, 64, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = AMBER; ctx.beginPath(); ctx.arc(64, 64, 57, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#0b0b0d"; ctx.font = "700 68px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(String(number), 64, 69);
+  }
+  const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace; return texture;
+}
+
+/** Outlines everything that one problem affects in this picture, with the problem's number beside it. */
+function Marks({ chapterIndex, markers, shift, height, motion, onSelect }: {
+  chapterIndex: number; markers: TourMarker[]; shift: number; height: number; motion: RefObject<TourMotion>; onSelect: Props["onSelect"];
+}): React.JSX.Element | null {
+  const halo = useRef<React.ComponentRef<typeof Line>>(null), line = useRef<React.ComponentRef<typeof Line>>(null);
+  const badge = useRef<THREE.Mesh>(null);
+  const first = markers[0];
+  const number = first?.number ?? 0;
+  const { points, corner } = useMemo(() => {
+    const rects = markers.map(({ box }) => highlightToPlane(box, { width: 10, height }).rect);
+    const edge = 0.025;
+    return {
+      points: rects.flatMap((rect): Point[] => {
+        const left = rect.x - edge, right = rect.x + rect.width + edge, bottom = rect.y - edge, top = rect.y + rect.height + edge;
+        const a: Point = [left, bottom, 0.055], b: Point = [right, bottom, 0.055], c: Point = [right, top, 0.055], d: Point = [left, top, 0.055];
+        return [a, b, b, c, c, d, d, a];
+      }),
+      corner: { x: rects[0]?.x ?? 0, y: (rects[0]?.y ?? 0) + (rects[0]?.height ?? 0) },
+    };
+  }, [markers, height]);
+  const texture = useMemo(() => (number === 0 ? null : badgeTexture(number)), [number]);
+  useEffect(() => () => texture?.dispose(), [texture]);
+  useFrame(({ camera, size }) => {
+    const opacity = Math.max(0, 1 - Math.abs(motion.current.current - chapterIndex));
+    if (halo.current !== null) halo.current.material.opacity = opacity * 0.55;
+    if (line.current !== null) line.current.material.opacity = opacity;
+    if (badge.current === null) return;
+    (badge.current.material as THREE.MeshBasicMaterial).opacity = opacity;
+    // The same size on screen from every distance, and beside the element instead of on top of it.
+    const radius = 13 * 2 * camera.position.z * Math.tan((camera as THREE.PerspectiveCamera).fov * Math.PI / 360) / size.height;
+    badge.current.scale.setScalar(radius);
+    badge.current.position.set(corner.x + radius * (shift * 2.2 - 0.4), corner.y + radius * 0.7, 0.085);
   });
+  if (first === undefined) return null;
   return <group>
-    <primitive ref={outline} object={line} renderOrder={10} />
-    <mesh ref={mesh} renderOrder={11} position={[center.x, center.y, 0.085]} onClick={(event) => { event.stopPropagation(); onSelect(findingId); }} userData={{ findingId, number }}>
-      <circleGeometry args={[0.055, 20]} /><meshBasicMaterial color="#e5a93c" transparent depthTest={false} depthWrite={false} toneMapped={false} />
-    </mesh>
+    <Line ref={halo} segments points={points} color="#0b0b0d" lineWidth={5} transparent depthTest={false} renderOrder={9} />
+    <Line ref={line} segments points={points} color={AMBER} lineWidth={2.25} transparent depthTest={false} renderOrder={10} toneMapped={false} />
+    {texture !== null && <mesh ref={badge} renderOrder={14} onClick={(event) => { event.stopPropagation(); onSelect(first.problemId); }}
+      onPointerOver={() => { document.body.style.cursor = "pointer"; }} onPointerOut={() => { document.body.style.cursor = ""; }}>
+      <circleGeometry args={[1, 32]} /><meshBasicMaterial map={texture} transparent depthTest={false} depthWrite={false} toneMapped={false} />
+    </mesh>}
   </group>;
+}
+
+/** One group for each problem. Badges of elements in the same corner go side by side. */
+function groupsOf(markers: TourMarker[]): { id: string; markers: TourMarker[]; shift: number }[] {
+  const groups = new Map<string, TourMarker[]>();
+  for (const marker of markers) groups.set(marker.problemId, [...(groups.get(marker.problemId) ?? []), marker]);
+  const taken = new Map<string, number>();
+  return [...groups].map(([id, own]) => {
+    const box = own[0]?.box;
+    const corner = box === undefined ? "" : `${Math.round(box.x / 24)}:${Math.round(box.y / 24)}`;
+    const shift = taken.get(corner) ?? 0;
+    taken.set(corner, shift + 1);
+    return { id, markers: own, shift };
+  });
 }
 
 function MeasuredFocusPath({ chapter, progress, height, motion }: { chapter: TourChapter; progress: number; height: number; motion: RefObject<TourMotion> }): React.JSX.Element | null {
@@ -215,10 +259,7 @@ function Contents({ model, motion, textures, codes, onSelect }: Omit<Props, "onF
   const activeChapter = model.chapters[active] ?? first;
   const img = (activeChapter?.imageUrl == null ? initial : textures.get(activeChapter.imageUrl))?.image as { width: number; height: number } | undefined;
   const height = img === undefined ? 5.625 : 10 * img.height / img.width;
-  const markerList = useMemo(() => activeChapter?.markers.map((marker) => ({ ...marker,
-    chapterIndex: model.chapters.findIndex((chapter) => chapter.finding?.findingId === marker.finding.findingId),
-    focused: model.chapters.find((chapter) => chapter.finding?.findingId === marker.finding.findingId)?.highlight === marker.box,
-  })) ?? [], [model, activeChapter]);
+  const groups = useMemo(() => groupsOf(activeChapter?.markers ?? []), [activeChapter]);
   const onFrame = (from: number, to: number, mix: number): void => {
     const a = model.chapters[from], b = model.chapters[to];
     if (a === undefined || b === undefined) return;
@@ -245,8 +286,7 @@ function Contents({ model, motion, textures, codes, onSelect }: Omit<Props, "onF
       </RoundedBox>
       <mesh ref={frontA} position={[0, 0, 0.005]} scale={[1, 5.625, 1]}><planeGeometry args={[10, 1]} /><meshBasicMaterial map={initial ?? null} toneMapped={false} transparent /></mesh>
       <mesh ref={frontB} position={[0, 0, 0.008]} scale={[1, 5.625, 1]}><planeGeometry args={[10, 1]} /><meshBasicMaterial map={initial ?? null} toneMapped={false} transparent opacity={0} depthWrite={false} /></mesh>
-      {markerList.map((marker) => <Marker key={`${marker.finding.findingId}:${marker.box.selector}:${marker.box.x}:${marker.box.y}`} {...marker} findingId={marker.finding.findingId} number={marker.number} height={height} motion={motion} onSelect={onSelect} />)}
-      {activeChapter?.highlight !== null && activeChapter?.highlight !== undefined && activeChapter.finding === null && <Marker chapterIndex={active} box={activeChapter.highlight} number={0} findingId="" height={height} motion={motion} onSelect={onSelect} focused />}
+      {activeChapter !== undefined && groups.map((group) => <Marks key={`${activeChapter.id}:${group.id}`} chapterIndex={active} markers={group.markers} shift={group.shift} height={height} motion={motion} onSelect={onSelect} />)}
       {activeChapter !== undefined && <MeasuredFocusPath chapter={activeChapter} height={height} progress={Math.max(0, 1 - Math.abs(motion.current.current - active))} motion={motion} />}
       <group ref={source} visible={false}>
         <Line points={[[-3.6, -0.65, -0.8], [-3.05, -0.65, -0.4], [-2.78, -0.65, 0.01]]} color="#e5a93c" lineWidth={1} transparent opacity={0.6} />

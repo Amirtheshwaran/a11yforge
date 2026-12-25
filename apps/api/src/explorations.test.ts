@@ -168,17 +168,36 @@ describe("exploration routes", () => {
     gate.release?.();
   });
 
-  it("reports engine failures honestly instead of backfilling", async () => {
-    setExplorationRunnerForTests(async () => {
-      throw new Error("browser exploded");
+  it("says which site a running scan is about", async () => {
+    let finish = (): void => undefined;
+    setExplorationRunnerForTests(async (options) => {
+      await new Promise<void>((resolve) => { finish = resolve; });
+      return finishedRun(options.runId);
     });
     const app = buildServer();
+    const start = await app.inject({ method: "POST", url: "/explorations", payload: { url: "https://example.com/" } });
+    const { runId } = start.json() as { runId: string };
+    const running = await app.inject({ method: "GET", url: `/explorations/${runId}` });
+    finish();
+    assert.deepEqual(running.json(), { runId, state: "RUNNING", entryUrl: "https://example.com/", error: null });
+  });
+
+  it("says that the scanner crashed, without the details of this server", async () => {
+    setExplorationRunnerForTests(async () => {
+      throw new Error("no browser at /srv/secret/chromium");
+    });
+    const app = buildServer({ logger: false });
     const start = await app.inject({ method: "POST", url: "/explorations", payload: { url: "https://example.com/" } });
     const { runId } = start.json() as { runId: string };
     await new Promise((resolve) => setTimeout(resolve, 50));
     const fetched = await app.inject({ method: "GET", url: `/explorations/${runId}` });
     assert.equal(fetched.statusCode, 200);
-    assert.equal((fetched.json() as { state: string }).state, "FAILED");
+    const { state, error } = fetched.json() as { state: string; error: string };
+    assert.equal(state, "FAILED");
+    assert.match(error, /scanner stopped/i);
+    const stream = await app.inject({ method: "GET", url: `/explorations/${runId}/events` });
+    assert.match(stream.body, /scanner stopped/i);
+    assert.doesNotMatch(fetched.body + stream.body, /secret/);
   });
 
   it("restores only validated finished evidence after a restart", async () => {
@@ -213,6 +232,31 @@ describe("exploration routes", () => {
       }
       const traversal = await app.inject({ method: "GET", url: "/explorations/..%2Fexp-saved-capture" });
       assert.equal(traversal.statusCode, 404);
+    } finally {
+      await app.close();
+      clearExplorationsForTests();
+      if (previous === undefined) delete process.env["A11YFORGE_RUNS_DIR"];
+      else process.env["A11YFORGE_RUNS_DIR"] = previous;
+      await rm(runsDir, { recursive: true, force: true });
+    }
+  });
+
+  it("has an example scan to look at before anyone has checked a site", async () => {
+    const runsDir = await mkdtemp(join(tmpdir(), "a11yforge-no-scans-"));
+    const previous = process.env["A11YFORGE_RUNS_DIR"];
+    process.env["A11YFORGE_RUNS_DIR"] = runsDir;
+    const app = buildServer({ logger: false });
+    try {
+      const example = await app.inject({ method: "GET", url: "/explorations/example" });
+      assert.equal(example.statusCode, 200);
+      const run = ExplorationRunSchema.parse(example.json());
+      assert.equal(run.state, "COMPLETED");
+      assert.ok(run.findings.length > 0 && run.findings.every(({ fix }) => fix?.status === "proven"));
+      const pictures = [...run.screenshots, ...run.findings.flatMap(({ fix }) => (fix?.images == null ? [] : [fix.images.before, fix.images.after]))];
+      for (const name of pictures) {
+        const picture = await app.inject({ method: "GET", url: `/explorations/example/screenshots/${name}` });
+        assert.equal(picture.statusCode, 200, name);
+      }
     } finally {
       await app.close();
       clearExplorationsForTests();

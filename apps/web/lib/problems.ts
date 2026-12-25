@@ -45,7 +45,23 @@ export interface Problem {
   fixed: number;
   status: FixStatus;
   fix: ProblemFix | null;
+  /** The number of an earlier problem that is solved by the same script. */
+  sameScriptAs: number | null;
 }
+
+/** The scan that ships with the app: a shop of our own, so its address says nothing to a visitor. */
+const EXAMPLE = "example";
+export const isExample = (run: Pick<ExplorationRun, "runId">): boolean => run.runId === EXAMPLE;
+
+export function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+}
+
+export const siteNameOf = (run: Pick<ExplorationRun, "runId" | "target">): string => (isExample(run) ? "Example: a small test shop" : hostOf(run.target.entryUrl));
 
 export const TOPIC_NAMES: Record<Topic, string> = {
   keyboard: "Keyboard",
@@ -122,7 +138,7 @@ export function problemsOf(run: Pick<ExplorationRun, "findings">): Problem[] {
     const id = kindOf(finding) || finding.findingId;
     groups.set(id, [...(groups.get(id) ?? []), finding]);
   }
-  const problems = [...groups].flatMap(([id, found]): Omit<Problem, "number">[] => {
+  const problems = [...groups].flatMap(([id, found]): Omit<Problem, "number" | "sameScriptAs">[] => {
     const findings = found.sort((a, b) => affectedBy(b) - affectedBy(a));
     const [first] = findings;
     if (first === undefined) return [];
@@ -146,9 +162,19 @@ export function problemsOf(run: Pick<ExplorationRun, "findings">): Problem[] {
       fix: joinFixes(findings),
     }];
   });
-  return problems
-    .sort((a, b) => Number(a.goodPractice) - Number(b.goodPractice) || rankOf(a.severity) - rankOf(b.severity) || b.affected - a.affected)
-    .map((problem, index) => ({ ...problem, number: index + 1 }));
+  const sorted = problems.sort((a, b) => Number(a.goodPractice) - Number(b.goodPractice) || rankOf(a.severity) - rankOf(b.severity) || b.affected - a.affected);
+  return sorted.map((problem, index) => {
+    const first = problem.fix?.language === "js" && problem.fix.code !== "" ? sorted.findIndex(({ fix }) => fix?.code === problem.fix?.code) : index;
+    return { ...problem, number: index + 1, sameScriptAs: first < index ? first + 1 : null };
+  });
+}
+
+/** Where the words of a change come from, and whether a person has to check them. */
+export function noteOf({ words }: Pick<FixEdit, "words">): { text: string; check: boolean } | null {
+  if (words === null) return null;
+  const { text, from, guessed } = words;
+  if (text === "") return { text: `Left without a description, because of ${from}. Check that it really is decoration.`, check: true };
+  return guessed ? { text: `Check these words: "${text}" is a guess, taken from ${from}.`, check: true } : { text: `The words "${text}" come from ${from}.`, check: false };
 }
 
 /** What came of the fix, in a few words. */
@@ -191,6 +217,17 @@ export function headlineOf(run: Pick<ExplorationRun, "probeResults" | "limitatio
       : works === 0 ? `${plural(required.length, "problem")} to look at.`
         : `${plural(required.length, "problem")}. ${works} ${works === 1 ? "has" : "have"} a fix that works.`;
   return { title, text: [tried, advice === 0 ? "" : `${plural(advice, "more thing")} could be better.`].filter((part) => part !== "").join(" ") };
+}
+
+/** What was checked without finding anything, and what there was nothing to check for. */
+export function checksOf(run: Pick<ExplorationRun, "probeResults">): { text: string; passed: boolean; pages: string[] }[] {
+  const checks = new Map<string, { text: string; passed: boolean; pages: string[] }>();
+  for (const { status, title, pageUrl } of run.probeResults) {
+    if (status !== "passed" && status !== "not-applicable") continue;
+    const check = checks.get(title) ?? { text: title, passed: status === "passed", pages: [] };
+    checks.set(title, { ...check, pages: unique([...check.pages, pageUrl]) });
+  }
+  return [...checks.values()];
 }
 
 const SEVERAL_PAGES: Record<string, (count: number) => string> = {

@@ -54,25 +54,16 @@ export function resolveLiveRunsDir(): string {
 }
 
 /**
- * Committed recorded-demo bundle (`demo/accepted-run/`): the versioned,
- * sanitized ACCEPTED run that ships with the repository. Found by walking
- * up from the working directory; null when absent (e.g. partial checkout).
+ * Data that ships with the repository: the recorded repair (`demo/accepted-run`)
+ * and the example scan (`demo/scans`). Found by walking up from the working
+ * directory; null when absent, as in a partial checkout.
  */
-export function findBundledDemoDir(): string | null {
-  let dir = process.cwd();
-  for (let depth = 0; depth < 6; depth += 1) {
-    const candidate = join(dir, "demo", "accepted-run");
-    if (
-      existsSync(candidate) &&
-      existsSync(join(candidate, "manifest.json"))
-    ) {
-      return candidate;
-    }
-    const parent = resolve(dir, "..");
-    if (parent === dir) break;
-    dir = parent;
+export function findBundledDir(name: "accepted-run" | "scans"): string | null {
+  for (let dir = process.cwd(); ; dir = resolve(dir, "..")) {
+    const candidate = join(dir, "demo", name);
+    if (existsSync(candidate)) return candidate;
+    if (resolve(dir, "..") === dir) return null;
   }
-  return null;
 }
 
 export type RunsSource = "local" | "bundled-recorded";
@@ -92,7 +83,7 @@ export function resolveRunsDirWithSource(): { dir: string; source: RunsSource } 
   } catch {
     /* fall through to the bundled demo */
   }
-  const bundled = findBundledDemoDir();
+  const bundled = findBundledDir("accepted-run");
   if (bundled !== null) return { dir: bundled, source: "bundled-recorded" };
   return { dir: local, source: "local" };
 }
@@ -106,7 +97,7 @@ export function resolveRunsDir(): string {
 function resolveRunsDirForRun(runId: string): string {
   const local = resolveLiveRunsDir();
   if (existsSync(join(local, runId))) return local;
-  return findBundledDemoDir() ?? local;
+  return findBundledDir("accepted-run") ?? local;
 }
 
 function artifactUrlFor(runId: string, fileName: string): string {
@@ -135,7 +126,7 @@ function errorBody(error: unknown): { status: number; body: { error: string } } 
 export function registerRunRoutes(app: FastifyInstance): void {
   app.get("/runs", async (_request, reply) => {
     const local = await listRunSummaries(resolveLiveRunsDir());
-    const bundledDir = findBundledDemoDir();
+    const bundledDir = findBundledDir("accepted-run");
     const bundled = bundledDir === null ? [] : await listRunSummaries(bundledDir);
     const runs = local.length > 0 ? local : bundled;
     return reply.send({ runs });
@@ -145,7 +136,7 @@ export function registerRunRoutes(app: FastifyInstance): void {
     let runsDir = resolveRunsDir();
     let demoId = await findDemoRunId(runsDir);
     if (demoId === null) {
-      const bundled = findBundledDemoDir();
+      const bundled = findBundledDir("accepted-run");
       if (bundled !== null) {
         runsDir = bundled;
         demoId = await findDemoRunId(bundled);

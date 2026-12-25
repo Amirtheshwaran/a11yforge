@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { dimCutoutClip, isDrawableHighlight, sourceEvidenceOf, toPercentBox } from "./lib/overlay.ts";
+import { dimCutoutClip, isDrawableHighlight, poseFor, sourceEvidenceOf, toPercentBox } from "./lib/overlay.ts";
 
 /**
  * Overlay geometry: percentages keep boxes aligned at any display size;
@@ -79,5 +79,29 @@ describe("overlay geometry", () => {
     assert.ok(clip.startsWith("polygon(evenodd,"));
     assert.ok(clip.includes("10% 20%"));
     assert.ok(clip.includes("40% 60%"));
+  });
+});
+
+describe("moving a picture to the marked places", () => {
+  const at = (x, y, width, height) => ({ x, y, width, height, viewportWidth: 1000, viewportHeight: 500 });
+
+  it("leaves the picture alone when nothing is marked, or when the marks are all over it", () => {
+    assert.deepEqual(poseFor([]), { x: 0, y: 0, scale: 1 });
+    assert.deepEqual(poseFor([at(10, 10, 50, 20), at(900, 450, 50, 20)]), { x: 0, y: 0, scale: 1 });
+  });
+
+  it("puts a small element in the middle, larger", () => {
+    assert.deepEqual(poseFor([at(480, 240, 40, 20)], 2), { x: 0, y: 0, scale: 2 });
+    assert.deepEqual(poseFor([at(580, 240, 40, 20)], 2), { x: -20, y: 0, scale: 2 });
+  });
+
+  it("never moves the picture so far that its edge shows", () => {
+    assert.deepEqual(poseFor([at(0, 0, 40, 20)], 2), { x: 50, y: 50, scale: 2 });
+    assert.deepEqual(poseFor([at(960, 480, 40, 20)], 2), { x: -50, y: -50, scale: 2 });
+  });
+
+  it("keeps every marked place in view", () => {
+    const { scale } = poseFor([at(100, 100, 40, 20), at(400, 200, 40, 20)], 4);
+    assert.ok(340 * scale <= 1000 && 120 * scale <= 500 && scale > 1, String(scale));
   });
 });

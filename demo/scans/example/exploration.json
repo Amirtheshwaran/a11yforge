@@ -1,0 +1,1034 @@
+{
+  "runId": "example",
+  "target": {
+    "targetId": "example",
+    "entryUrl": "http://127.0.0.1:3002/",
+    "normalizedUrl": "http://127.0.0.1:3002/",
+    "origin": "http://127.0.0.1:3002",
+    "createdAt": "2026-12-25T06:40:02.127Z",
+    "policy": {
+      "maxPages": 1,
+      "maxDurationMs": 120000,
+      "maxTabStepsPerPage": 80,
+      "maxScreenshots": 30,
+      "navigationTimeoutMs": 20000
+    }
+  },
+  "state": "COMPLETED",
+  "stages": [
+    {
+      "stage": "opening",
+      "state": "passed"
+    },
+    {
+      "stage": "exploring",
+      "state": "passed"
+    },
+    {
+      "stage": "scanning",
+      "state": "passed"
+    },
+    {
+      "stage": "interacting",
+      "state": "passed"
+    },
+    {
+      "stage": "fixing",
+      "state": "passed"
+    },
+    {
+      "stage": "reviewing",
+      "state": "passed"
+    },
+    {
+      "stage": "done",
+      "state": "passed"
+    }
+  ],
+  "pagesVisited": [
+    "http://127.0.0.1:3002/"
+  ],
+  "surfaces": [
+    {
+      "pageUrl": "http://127.0.0.1:3002/",
+      "finalUrl": "http://127.0.0.1:3002/",
+      "title": "Broken Shop — A11yForge fixture",
+      "headings": [
+        {
+          "level": 1,
+          "name": "Everyday Ceramic Mug"
+        },
+        {
+          "level": 2,
+          "name": "Quantity"
+        },
+        {
+          "level": 2,
+          "name": "Checkout"
+        }
+      ],
+      "linkCount": 2,
+      "buttonCount": 4,
+      "dialogCount": 0,
+      "tabCount": 0,
+      "disclosureCount": 0,
+      "keyboardOrderSize": 8
+    }
+  ],
+  "probeResults": [
+    {
+      "probeId": "page-axe-scan",
+      "targetId": "example",
+      "pageUrl": "http://127.0.0.1:3002/",
+      "status": "failed",
+      "title": "Automated checks found 4 problems on this page.",
+      "humanSummary": "4 automated rules reported problems on 4 elements. Each is listed with the elements it affects.",
+      "severity": "critical",
+      "evidence": [
+        {
+          "kind": "axe-violation",
+          "summary": "Buttons must have discernible text — .quantity-decrement",
+          "data": {
+            "ruleId": "button-name",
+            "impact": "critical",
+            "tags": [
+              "cat.name-role-value",
+              "wcag2a",
+              "wcag412",
+              "section508",
+              "section508.22.a",
+              "TTv5",
+              "TT6.a",
+              "EN-301-549",
+              "EN-9.4.1.2",
+              "ACT",
+              "RGAAv4",
+              "RGAA-11.9.1"
+            ],
+            "help": "Buttons must have discernible text",
+            "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/button-name?application=axeAPI",
+            "selector": ".quantity-decrement",
+            "html": "<button type=\"button\" class=\"quantity-decrement\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" aria-hidden=\"true\"><rect x=\"2\" y=\"7\" width=\"12\" height=\"2\" fill=\"currentColor\"></rect></svg></button>",
+            "failureSummary": "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute\n  Element does not have an implicit (wrapped) <label>\n  Element does not have an explicit <label>\n  Element's default semantics were not overridden with role=\"none\" or role=\"presentation\"",
+            "box": {
+              "x": 360,
+              "y": 519.34375,
+              "width": 40,
+              "height": 40,
+              "viewportWidth": 1280,
+              "viewportHeight": 720,
+              "scrollY": 0
+            },
+            "boxLabel": "unnamed button",
+            "screenshot": "screenshot-1.png"
+          }
+        },
+        {
+          "kind": "axe-violation",
+          "summary": "Elements must meet minimum color contrast ratio thresholds — .fine-print",
+          "data": {
+            "ruleId": "color-contrast",
+            "impact": "serious",
+            "tags": [
+              "cat.color",
+              "wcag2aa",
+              "wcag143",
+              "TTv5",
+              "TT13.c",
+              "EN-301-549",
+              "EN-9.1.4.3",
+              "ACT",
+              "RGAAv4",
+              "RGAA-3.2.1"
+            ],
+            "help": "Elements must meet minimum color contrast ratio thresholds",
+            "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+            "selector": ".fine-print",
+            "html": "<p class=\"fine-print\">Shipping is calculated at checkout and may take up to 10 days.</p>",
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 2.84 (foreground color: #999999, background color: #ffffff, font size: 10.5pt (14px), font weight: normal). Expected contrast ratio of 4.5:1",
+            "box": {
+              "x": 360,
+              "y": 534.15625,
+              "width": 560,
+              "height": 17,
+              "viewportWidth": 1280,
+              "viewportHeight": 720,
+              "scrollY": 258
+            },
+            "boxLabel": "p \"Shipping is calculated at checkout and may take up to 10 days.\"",
+            "screenshot": "screenshot-2.png"
+          }
+        },
+        {
+          "kind": "axe-violation",
+          "summary": "Images must have alternative text — img",
+          "data": {
+            "ruleId": "image-alt",
+            "impact": "critical",
+            "tags": [
+              "cat.text-alternatives",
+              "wcag2a",
+              "wcag111",
+              "section508",
+              "section508.22.a",
+              "TTv5",
+              "TT7.a",
+              "TT7.b",
+              "EN-301-549",
+              "EN-9.1.1.1",
+              "ACT",
+              "RGAAv4",
+              "RGAA-1.1.1"
+            ],
+            "help": "Images must have alternative text",
+            "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/image-alt?application=axeAPI",
+            "selector": "img",
+            "html": "<img class=\"product-image\" src=\"/product.svg\">",
+            "failureSummary": "Fix any of the following:\n  Element does not have an alt attribute\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute\n  Element's default semantics were not overridden with role=\"none\" or role=\"presentation\"",
+            "box": {
+              "x": 360,
+              "y": 153.4375,
+              "width": 240,
+              "height": 240,
+              "viewportWidth": 1280,
+              "viewportHeight": 720,
+              "scrollY": 0
+            },
+            "boxLabel": "unnamed image",
+            "screenshot": "screenshot-1.png"
+          }
+        },
+        {
+          "kind": "axe-violation",
+          "summary": "Form elements must have labels — #email",
+          "data": {
+            "ruleId": "label",
+            "impact": "critical",
+            "tags": [
+              "cat.forms",
+              "wcag2a",
+              "wcag412",
+              "section508",
+              "section508.22.n",
+              "TTv5",
+              "TT5.c",
+              "EN-301-549",
+              "EN-9.4.1.2",
+              "ACT",
+              "RGAAv4",
+              "RGAA-11.1.1"
+            ],
+            "help": "Form elements must have labels",
+            "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/label?application=axeAPI",
+            "selector": "#email",
+            "html": "<input id=\"email\" autocomplete=\"email\" type=\"email\" name=\"email\" style=\"\">",
+            "failureSummary": "Fix any of the following:\n  Element does not have an implicit (wrapped) <label>\n  Element does not have an explicit <label>\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute\n  Element has no placeholder attribute\n  Element's default semantics were not overridden with role=\"none\" or role=\"presentation\"",
+            "box": {
+              "x": 360,
+              "y": 478.15625,
+              "width": 560,
+              "height": 40,
+              "viewportWidth": 1280,
+              "viewportHeight": 720,
+              "scrollY": 258
+            },
+            "boxLabel": "unnamed field",
+            "screenshot": "screenshot-2.png"
+          }
+        }
+      ],
+      "actionTrace": [
+        {
+          "seq": 0,
+          "action": "axe-scan-started",
+          "detail": "Running automated accessibility checks in the page.",
+          "pageUrl": "http://127.0.0.1:3002/",
+          "timestamp": "2026-12-25T06:40:03.386Z"
+        },
+        {
+          "seq": 1,
+          "action": "axe-scan-finished",
+          "detail": "4 rules reported a problem.",
+          "pageUrl": "http://127.0.0.1:3002/",
+          "timestamp": "2026-12-25T06:40:03.594Z"
+        }
+      ],
+      "screenshots": [
+        "screenshot-1.png",
+        "screenshot-2.png"
+      ],
+      "standardReferences": [],
+      "startedAt": "2026-12-25T06:40:03.386Z",
+      "completedAt": "2026-12-25T06:40:03.692Z"
+    },
+    {
+      "probeId": "keyboard-reach",
+      "targetId": "example",
+      "pageUrl": "http://127.0.0.1:3002/",
+      "status": "passed",
+      "title": "No control was found that Tab skips.",
+      "humanSummary": "Everything on the page that is marked as a control can take keyboard focus. Click handlers added by scripts cannot be seen from the page, so they are not covered.",
+      "severity": "info",
+      "evidence": [],
+      "actionTrace": [],
+      "screenshots": [],
+      "standardReferences": [],
+      "startedAt": "2026-12-25T06:40:03.695Z",
+      "completedAt": "2026-12-25T06:40:03.696Z"
+    },
+    {
+      "probeId": "keyboard-traversal",
+      "targetId": "example",
+      "pageUrl": "http://127.0.0.1:3002/",
+      "status": "passed",
+      "title": "Pressed Tab through the page and reached the end of the page after 8 controls.",
+      "humanSummary": "Pressed Tab 9 times and reached the end of the page after 8 controls. Focus could always move on, and it was visible on the 6 controls where that was checked.",
+      "severity": "info",
+      "evidence": [],
+      "actionTrace": [
+        {
+          "seq": 0,
+          "action": "tab-step",
+          "detail": "Focus moved to unnamed button.",
+          "pageUrl": "http://127.0.0.1:3002/",
+          "timestamp": "2026-12-25T06:40:03.726Z"
+        },
+        {
+          "seq": 1,
+          "action": "tab-step",
+          "detail": "Focus moved to button \"Increase quantity\".",
+          "pageUrl": "http://127.0.0.1:3002/",
+          "timestamp": "2026-12-25T06:40:03.752Z"
+        },
+        {
+          "seq": 2,
+          "action": "tab-step",
+          "detail": "Focus moved to field \"Full name\".",
+          "pageUrl": "http://127.0.0.1:3002/",
+          "timestamp": "2026-12-25T06:40:03.780Z"
+        },
+        {
+          "seq": 3,
+          "action": "tab-step",
+          "detail": "Focus moved to unnamed field.",
+          "pageUrl": "http://127.0.0.1:3002/",
+          "timestamp": "2026-12-25T06:40:03.806Z"
+        },
+        {
+          "seq": 4,
+          "action": "tab-step",
+          "detail": "Focus moved to button \"Place order\".",
+          "pageUrl": "http://127.0.0.1:3002/",
+          "timestamp": "2026-12-25T06:40:03.832Z"
+        },
+        {
+          "seq": 5,
+          "action": "tab-step",
+          "detail": "Focus moved to button \"Proceed to checkout\".",
+          "pageUrl": "http://127.0.0.1:3002/",
+          "timestamp": "2026-12-25T06:40:03.857Z"
+        },
+        {
+          "seq": 6,
+          "action": "tab-step",
+          "detail": "Focus moved to link \"Shipping info\".",
+          "pageUrl": "http://127.0.0.1:3002/",
+          "timestamp": "2026-12-25T06:40:03.884Z"
+        },
+        {
+          "seq": 7,
+          "action": "tab-step",
+          "detail": "Focus moved to link \"Help\".",
+          "pageUrl": "http://127.0.0.1:3002/",
+          "timestamp": "2026-12-25T06:40:03.910Z"
+        },
+        {
+          "seq": 8,
+          "action": "reached-end",
+          "detail": "Focus moved past the last control and out of the page.",
+          "pageUrl": "http://127.0.0.1:3002/",
+          "timestamp": "2026-12-25T06:40:03.935Z"
+        }
+      ],
+      "screenshots": [],
+      "standardReferences": [],
+      "startedAt": "2026-12-25T06:40:03.697Z",
+      "completedAt": "2026-12-25T06:40:03.935Z"
+    },
+    {
+      "probeId": "dialog-behavior",
+      "targetId": "example",
+      "pageUrl": "http://127.0.0.1:3002/",
+      "status": "failed",
+      "title": "Keyboard focus can leave an open dialog.",
+      "humanSummary": "While the \"Checkout\" dialog was still open, pressing Tab moved focus to link \"Shipping info\" on the page behind it. People using a keyboard or screen reader can end up operating a page they cannot see.",
+      "severity": "critical",
+      "evidence": [
+        {
+          "kind": "dialog-focus-escape",
+          "summary": "Keyboard focus can leave an open dialog.",
+          "data": {
+            "selector": "#checkout-modal-email",
+            "role": "field",
+            "name": "Email for receipt",
+            "boxLabel": "field \"Email for receipt\"",
+            "html": "<input id=\"checkout-modal-email\" autocomplete=\"email\" type=\"email\" name=\"checkout-modal-email\">",
+            "box": {
+              "x": 480,
+              "y": 393.40625,
+              "width": 320,
+              "height": 40,
+              "viewportWidth": 1280,
+              "viewportHeight": 720,
+              "scrollY": 258
+            },
+            "screenshot": "screenshot-3.png",
+            "dialog": {
+              "selector": "#checkout-modal",
+              "name": "Checkout"
+            },
+            "opener": {
+              "selector": "#root > div > main > section:nth-of-type(2) > button:nth-of-type(2)",
+              "label": "button \"Proceed to checkout\"",
+              "announced": false
+            }
+          }
+        },
+        {
+          "kind": "dialog-focus-escape",
+          "summary": "Keyboard focus can leave an open dialog.",
+          "data": {
+            "selector": "#checkout-modal-continue",
+            "role": "button",
+            "name": "Continue",
+            "boxLabel": "button \"Continue\"",
+            "html": "<button type=\"button\" id=\"checkout-modal-continue\" class=\"checkout-modal-continue\">",
+            "box": {
+              "x": 480,
+              "y": 461.40625,
+              "width": 320,
+              "height": 38,
+              "viewportWidth": 1280,
+              "viewportHeight": 720,
+              "scrollY": 258
+            },
+            "screenshot": "screenshot-3.png",
+            "dialog": {
+              "selector": "#checkout-modal",
+              "name": "Checkout"
+            },
+            "opener": {
+              "selector": "#root > div > main > section:nth-of-type(2) > button:nth-of-type(2)",
+              "label": "button \"Proceed to checkout\"",
+              "announced": false
+            }
+          }
+        },
+        {
+          "kind": "dialog-focus-escape",
+          "summary": "Keyboard focus can leave an open dialog.",
+          "data": {
+            "selector": "#background-control",
+            "role": "link",
+            "name": "Shipping info",
+            "boxLabel": "link \"Shipping info\"",
+            "html": "<a id=\"background-control\" href=\"#shipping-info\">",
+            "box": {
+              "x": 360,
+              "y": 668.15625,
+              "width": 99.21875,
+              "height": 20,
+              "viewportWidth": 1280,
+              "viewportHeight": 720,
+              "scrollY": 258
+            },
+            "screenshot": "screenshot-3.png",
+            "dialog": {
+              "selector": "#checkout-modal",
+              "name": "Checkout"
+            },
+            "opener": {
+              "selector": "#root > div > main > section:nth-of-type(2) > button:nth-of-type(2)",
+              "label": "button \"Proceed to checkout\"",
+              "announced": false
+            }
+          }
+        }
+      ],
+      "actionTrace": [
+        {
+          "seq": 0,
+          "action": "step",
+          "detail": "Pressed Enter on button \"Proceed to checkout\", and the \"Checkout\" dialog opened.",
+          "pageUrl": "http://127.0.0.1:3002/",
+          "timestamp": "2026-12-25T06:40:05.687Z"
+        },
+        {
+          "seq": 1,
+          "action": "step",
+          "detail": "Pressed Tab through field \"Email for receipt\" and button \"Continue\".",
+          "pageUrl": "http://127.0.0.1:3002/",
+          "timestamp": "2026-12-25T06:40:05.687Z"
+        },
+        {
+          "seq": 2,
+          "action": "step",
+          "detail": "Pressed Tab again: focus moved to link \"Shipping info\", outside the dialog.",
+          "pageUrl": "http://127.0.0.1:3002/",
+          "timestamp": "2026-12-25T06:40:05.687Z"
+        }
+      ],
+      "screenshots": [
+        "screenshot-3.png"
+      ],
+      "standardReferences": [
+        "https://www.w3.org/WAI/WCAG22/Understanding/focus-order.html"
+      ],
+      "startedAt": "2026-12-25T06:40:05.545Z",
+      "completedAt": "2026-12-25T06:40:05.687Z"
+    },
+    {
+      "probeId": "dialog-behavior",
+      "targetId": "example",
+      "pageUrl": "http://127.0.0.1:3002/",
+      "status": "failed",
+      "title": "Closing a dialog loses the reader's place.",
+      "humanSummary": "After the \"Checkout\" dialog closed, keyboard focus was nowhere on the page instead of back on button \"Proceed to checkout\". People using a keyboard have to start again from the top.",
+      "severity": "moderate",
+      "evidence": [
+        {
+          "kind": "dialog-focus-lost",
+          "summary": "Closing a dialog loses the reader's place.",
+          "data": {
+            "selector": "#root > div > main > section:nth-of-type(2) > button:nth-of-type(2)",
+            "role": "button",
+            "name": "Proceed to checkout",
+            "boxLabel": "button \"Proceed to checkout\"",
+            "html": "<button type=\"button\" class=\"proceed-to-checkout\">",
+            "box": {
+              "x": 495.15625,
+              "y": 577.15625,
+              "width": 209.375,
+              "height": 46,
+              "viewportWidth": 1280,
+              "viewportHeight": 720,
+              "scrollY": 258
+            },
+            "screenshot": "screenshot-4.png",
+            "dialog": {
+              "selector": "#checkout-modal",
+              "name": "Checkout"
+            },
+            "opener": {
+              "selector": "#root > div > main > section:nth-of-type(2) > button:nth-of-type(2)",
+              "label": "button \"Proceed to checkout\"",
+              "announced": false
+            }
+          }
+        }
+      ],
+      "actionTrace": [
+        {
+          "seq": 0,
+          "action": "step",
+          "detail": "Pressed Enter on button \"Proceed to checkout\", and the \"Checkout\" dialog opened.",
+          "pageUrl": "http://127.0.0.1:3002/",
+          "timestamp": "2026-12-25T06:40:06.569Z"
+        },
+        {
+          "seq": 1,
+          "action": "step",
+          "detail": "Closed the dialog with button \"Close\".",
+          "pageUrl": "http://127.0.0.1:3002/",
+          "timestamp": "2026-12-25T06:40:06.569Z"
+        },
+        {
+          "seq": 2,
+          "action": "step",
+          "detail": "Looked for keyboard focus: no control had it.",
+          "pageUrl": "http://127.0.0.1:3002/",
+          "timestamp": "2026-12-25T06:40:06.569Z"
+        }
+      ],
+      "screenshots": [
+        "screenshot-4.png"
+      ],
+      "standardReferences": [
+        "https://www.w3.org/WAI/WCAG22/Understanding/focus-order.html"
+      ],
+      "startedAt": "2026-12-25T06:40:05.545Z",
+      "completedAt": "2026-12-25T06:40:06.569Z"
+    }
+  ],
+  "findings": [
+    {
+      "findingId": "page-axe-scan-button-name-0",
+      "category": "automated-finding",
+      "title": "A button has no name",
+      "whatHappened": "An automated accessibility check (button-name) failed on 1 element, including .quantity-decrement.",
+      "whyItMatters": "A screen reader says only \"button\", so people who use one cannot tell what it does.",
+      "howReproduced": [
+        "Opened http://127.0.0.1:3002/ in a real browser.",
+        "Ran the automated \"button-name\" check inside the page.",
+        "Flagged: .quantity-decrement."
+      ],
+      "pageUrl": "http://127.0.0.1:3002/",
+      "severity": "critical",
+      "probeId": "page-axe-scan",
+      "screenshots": [
+        "screenshot-1.png",
+        "screenshot-2.png"
+      ],
+      "standardReferences": [
+        "https://dequeuniversity.com/rules/axe/4.14/button-name?application=axeAPI"
+      ],
+      "highlights": [
+        {
+          "screenshot": "screenshot-1.png",
+          "x": 360,
+          "y": 519.34375,
+          "width": 40,
+          "height": 40,
+          "viewportWidth": 1280,
+          "viewportHeight": 720,
+          "label": "unnamed button",
+          "selector": ".quantity-decrement"
+        }
+      ],
+      "problem": "button-name",
+      "affected": 1,
+      "wcag": [
+        "4.1.2"
+      ],
+      "advice": "Give the button a name that a screen reader can say.",
+      "fix": {
+        "status": "proven",
+        "summary": "Give the button a name that a screen reader can say.",
+        "edits": [
+          {
+            "selector": "#root > div > main > section:nth-of-type(1) > div > button:nth-of-type(1)",
+            "before": "<button type=\"button\" class=\"quantity-decrement\">",
+            "after": "<button type=\"button\" class=\"quantity-decrement\" aria-label=\"Decrease quantity\">",
+            "words": {
+              "text": "Decrease quantity",
+              "from": "its class name in the code (quantity-decrement)",
+              "guessed": true
+            },
+            "heard": {
+              "before": {
+                "role": "button",
+                "name": ""
+              },
+              "after": {
+                "role": "button",
+                "name": "Decrease quantity"
+              }
+            }
+          }
+        ],
+        "code": "",
+        "language": "css",
+        "cause": "",
+        "fixed": 1,
+        "total": 1,
+        "proof": [
+          "Made this change on the page in a real browser and ran the same check again: it passes now.",
+          "Every other automated check gave the same result or a better one.",
+          "The page looks exactly the same before and after, pixel for pixel."
+        ],
+        "images": null
+      }
+    },
+    {
+      "findingId": "page-axe-scan-color-contrast-1",
+      "category": "automated-finding",
+      "title": "A piece of text is hard to read",
+      "whatHappened": "An automated accessibility check (color-contrast) failed on 1 element, including .fine-print.",
+      "whyItMatters": "The text color is too close to the background. People with low vision, or anyone in bright sunlight, may not be able to read it.",
+      "howReproduced": [
+        "Opened http://127.0.0.1:3002/ in a real browser.",
+        "Ran the automated \"color-contrast\" check inside the page.",
+        "Flagged: .fine-print."
+      ],
+      "pageUrl": "http://127.0.0.1:3002/",
+      "severity": "serious",
+      "probeId": "page-axe-scan",
+      "screenshots": [
+        "screenshot-1.png",
+        "screenshot-2.png"
+      ],
+      "standardReferences": [
+        "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI"
+      ],
+      "highlights": [
+        {
+          "screenshot": "screenshot-2.png",
+          "x": 360,
+          "y": 534.15625,
+          "width": 560,
+          "height": 17,
+          "viewportWidth": 1280,
+          "viewportHeight": 720,
+          "label": "p \"Shipping is calculated at checkout and may take up to 10 days.\"",
+          "selector": ".fine-print"
+        }
+      ],
+      "problem": "color-contrast",
+      "affected": 1,
+      "wcag": [
+        "1.4.3"
+      ],
+      "advice": "Use a text color that stands out more from its background.",
+      "fix": {
+        "status": "proven",
+        "summary": "Use a slightly darker text color.",
+        "edits": [
+          {
+            "selector": ".fine-print",
+            "before": ".fine-print { color: #999; }",
+            "after": ".fine-print { color: #767676; }",
+            "words": null,
+            "heard": null
+          }
+        ],
+        "code": ".fine-print {\n  color: #767676;\n}",
+        "language": "css",
+        "cause": "The color comes from \".fine-print { color: #999; }\" in index-CMePQ7Mq.css.",
+        "fixed": 1,
+        "total": 1,
+        "proof": [
+          "Made this change on the page in a real browser and ran the same check again: it passes now.",
+          "Every other automated check gave the same result or a better one."
+        ],
+        "images": {
+          "before": "fix-0-before.png",
+          "after": "fix-0-after.png"
+        }
+      }
+    },
+    {
+      "findingId": "page-axe-scan-image-alt-2",
+      "category": "automated-finding",
+      "title": "An image has no description",
+      "whatHappened": "An automated accessibility check (image-alt) failed on 1 element, including img.",
+      "whyItMatters": "People who cannot see it are not told what it shows. Some screen readers read out its file name instead.",
+      "howReproduced": [
+        "Opened http://127.0.0.1:3002/ in a real browser.",
+        "Ran the automated \"image-alt\" check inside the page.",
+        "Flagged: img."
+      ],
+      "pageUrl": "http://127.0.0.1:3002/",
+      "severity": "critical",
+      "probeId": "page-axe-scan",
+      "screenshots": [
+        "screenshot-1.png",
+        "screenshot-2.png"
+      ],
+      "standardReferences": [
+        "https://dequeuniversity.com/rules/axe/4.14/image-alt?application=axeAPI"
+      ],
+      "highlights": [
+        {
+          "screenshot": "screenshot-1.png",
+          "x": 360,
+          "y": 153.4375,
+          "width": 240,
+          "height": 240,
+          "viewportWidth": 1280,
+          "viewportHeight": 720,
+          "label": "unnamed image",
+          "selector": "img"
+        }
+      ],
+      "problem": "image-alt",
+      "affected": 1,
+      "wcag": [
+        "1.1.1"
+      ],
+      "advice": "Describe each picture in its alt text.",
+      "fix": {
+        "status": "proven",
+        "summary": "Describe each picture in its alt text.",
+        "edits": [
+          {
+            "selector": "#root > div > main > img",
+            "before": "<img class=\"product-image\" src=\"/product.svg\">",
+            "after": "<img class=\"product-image\" src=\"/product.svg\" alt=\"Everyday Ceramic Mug\">",
+            "words": {
+              "text": "Everyday Ceramic Mug",
+              "from": "the page's title",
+              "guessed": true
+            },
+            "heard": {
+              "before": {
+                "role": "image",
+                "name": ""
+              },
+              "after": {
+                "role": "image",
+                "name": "Everyday Ceramic Mug"
+              }
+            }
+          }
+        ],
+        "code": "",
+        "language": "css",
+        "cause": "",
+        "fixed": 1,
+        "total": 1,
+        "proof": [
+          "Made this change on the page in a real browser and ran the same check again: it passes now.",
+          "Every other automated check gave the same result or a better one.",
+          "The page looks exactly the same before and after, pixel for pixel."
+        ],
+        "images": null
+      }
+    },
+    {
+      "findingId": "page-axe-scan-label-3",
+      "category": "automated-finding",
+      "title": "A form field has no label",
+      "whatHappened": "An automated accessibility check (label) failed on 1 element, including #email.",
+      "whyItMatters": "A screen reader cannot say what to type there.",
+      "howReproduced": [
+        "Opened http://127.0.0.1:3002/ in a real browser.",
+        "Ran the automated \"label\" check inside the page.",
+        "Flagged: #email."
+      ],
+      "pageUrl": "http://127.0.0.1:3002/",
+      "severity": "critical",
+      "probeId": "page-axe-scan",
+      "screenshots": [
+        "screenshot-1.png",
+        "screenshot-2.png"
+      ],
+      "standardReferences": [
+        "https://dequeuniversity.com/rules/axe/4.14/label?application=axeAPI"
+      ],
+      "highlights": [
+        {
+          "screenshot": "screenshot-2.png",
+          "x": 360,
+          "y": 478.15625,
+          "width": 560,
+          "height": 40,
+          "viewportWidth": 1280,
+          "viewportHeight": 720,
+          "label": "unnamed field",
+          "selector": "#email"
+        }
+      ],
+      "problem": "label",
+      "affected": 1,
+      "wcag": [
+        "4.1.2"
+      ],
+      "advice": "Connect each field to its label.",
+      "fix": {
+        "status": "proven",
+        "summary": "Connect each field to its label.",
+        "edits": [
+          {
+            "selector": "#email-label",
+            "before": "<div class=\"field-label-text\">",
+            "after": "<div class=\"field-label-text\" id=\"email-label\">",
+            "words": null,
+            "heard": null
+          },
+          {
+            "selector": "#email",
+            "before": "<input id=\"email\" autocomplete=\"email\" type=\"email\" name=\"email\">",
+            "after": "<input id=\"email\" autocomplete=\"email\" type=\"email\" name=\"email\" aria-labelledby=\"email-label\">",
+            "words": {
+              "text": "Email",
+              "from": "the words next to it",
+              "guessed": false
+            },
+            "heard": {
+              "before": {
+                "role": "textbox",
+                "name": ""
+              },
+              "after": {
+                "role": "textbox",
+                "name": "Email"
+              }
+            }
+          }
+        ],
+        "code": "",
+        "language": "css",
+        "cause": "",
+        "fixed": 1,
+        "total": 1,
+        "proof": [
+          "Made this change on the page in a real browser and ran the same check again: it passes now.",
+          "Every other automated check gave the same result or a better one.",
+          "The page looks exactly the same before and after, pixel for pixel."
+        ],
+        "images": null
+      }
+    },
+    {
+      "findingId": "dialog-behavior-4",
+      "category": "confirmed-failure",
+      "title": "Keyboard focus can leave an open dialog",
+      "whatHappened": "While the \"Checkout\" dialog was still open, pressing Tab moved focus to link \"Shipping info\" on the page behind it. People using a keyboard or screen reader can end up operating a page they cannot see.",
+      "whyItMatters": "Keyboard users can press things on a page they cannot see, and screen reader users lose track of what they were doing.",
+      "howReproduced": [
+        "Opened http://127.0.0.1:3002/ in a real browser.",
+        "Pressed Enter on button \"Proceed to checkout\", and the \"Checkout\" dialog opened.",
+        "Pressed Tab through field \"Email for receipt\" and button \"Continue\".",
+        "Pressed Tab again: focus moved to link \"Shipping info\", outside the dialog."
+      ],
+      "pageUrl": "http://127.0.0.1:3002/",
+      "severity": "critical",
+      "probeId": "dialog-behavior",
+      "screenshots": [
+        "screenshot-3.png"
+      ],
+      "standardReferences": [
+        "https://www.w3.org/WAI/WCAG22/Understanding/focus-order.html"
+      ],
+      "highlights": [
+        {
+          "screenshot": "screenshot-3.png",
+          "x": 480,
+          "y": 393.40625,
+          "width": 320,
+          "height": 40,
+          "viewportWidth": 1280,
+          "viewportHeight": 720,
+          "label": "field \"Email for receipt\"",
+          "selector": "#checkout-modal-email"
+        },
+        {
+          "screenshot": "screenshot-3.png",
+          "x": 480,
+          "y": 461.40625,
+          "width": 320,
+          "height": 38,
+          "viewportWidth": 1280,
+          "viewportHeight": 720,
+          "label": "button \"Continue\"",
+          "selector": "#checkout-modal-continue"
+        },
+        {
+          "screenshot": "screenshot-3.png",
+          "x": 360,
+          "y": 668.15625,
+          "width": 99.21875,
+          "height": 20,
+          "viewportWidth": 1280,
+          "viewportHeight": 720,
+          "label": "link \"Shipping info\"",
+          "selector": "#background-control"
+        }
+      ],
+      "problem": "dialog-focus-escape",
+      "affected": 1,
+      "wcag": [
+        "2.4.3"
+      ],
+      "advice": "Keep focus inside the dialog while it is open.",
+      "fix": {
+        "status": "proven",
+        "summary": "Keep focus inside the dialog while it is open.",
+        "edits": [],
+        "code": "// Keeps keyboard focus inside an open dialog, and gives it back when the dialog closes.\n// If you can change the dialog itself, <dialog> with showModal() does this without a script.\n(() => {\n  const DIALOGS = '[aria-modal=\"true\"]';\n  let current = null; // The dialog that is open now.\n  let opener = null; // The control that was used last, outside any dialog.\n  let blocked = []; // The rest of the page, while a dialog is open.\n\n  const isOpen = (dialog) => {\n    const box = dialog.getBoundingClientRect();\n    return dialog.checkVisibility({ opacityProperty: true, visibilityProperty: true })\n      && box.right > 0 && box.bottom > 0 && box.left < innerWidth && box.top < innerHeight;\n  };\n  const remember = ({ target }) => {\n    const control = target.closest?.(\"a, button, input, select, textarea, summary, [tabindex]\");\n    if (control && !control.closest(DIALOGS)) opener = control;\n  };\n  document.addEventListener(\"focusin\", remember);\n  document.addEventListener(\"click\", remember, true);\n\n  const update = () => {\n    const dialog = [...document.querySelectorAll(DIALOGS)].filter(isOpen).at(-1) ?? null;\n    if (dialog === current) return;\n    const closed = current;\n    current = dialog;\n    for (const element of blocked) element.inert = false;\n    blocked = [];\n    if (dialog) {\n      for (let part = dialog; part !== document.body && part.parentElement; part = part.parentElement) {\n        for (const other of part.parentElement.children) {\n          // An empty element is the backdrop. A click on it should still close the dialog.\n          const isEmpty = other.childElementCount === 0 && other.textContent.trim() === \"\";\n          if (other === part || other.inert || isEmpty) continue;\n          other.inert = true;\n          blocked.push(other);\n        }\n      }\n      if (dialog.contains(document.activeElement)) return;\n      for (const control of dialog.querySelectorAll(\"a[href], button, input, select, textarea, [tabindex]\")) {\n        control.focus();\n        if (control === document.activeElement) return;\n      }\n      return;\n    }\n    if (dialog || !opener?.isConnected) return;\n    if (document.activeElement === document.body || closed.contains(document.activeElement)) opener.focus();\n  };\n  new MutationObserver(update).observe(document.documentElement, {\n    subtree: true, childList: true, attributes: true, attributeFilter: [\"class\", \"style\", \"hidden\", \"open\", \"aria-hidden\"],\n  });\n  document.addEventListener(\"transitionend\", update);\n  document.addEventListener(\"animationend\", update);\n  update();\n})();",
+        "language": "js",
+        "cause": "",
+        "fixed": 1,
+        "total": 1,
+        "proof": [
+          "Added this script to the page in a real browser, pressed Enter on button \"Proceed to checkout\" and pressed Tab and Shift+Tab all the way round: focus stayed on the dialog's 3 controls.",
+          "Closed the dialog with button \"Close\": focus went back to button \"Proceed to checkout\".",
+          "Afterwards Tab could still reach all 8 controls on the page."
+        ],
+        "images": null
+      }
+    },
+    {
+      "findingId": "dialog-behavior-5",
+      "category": "confirmed-failure",
+      "title": "Closing a dialog loses the reader's place",
+      "whatHappened": "After the \"Checkout\" dialog closed, keyboard focus was nowhere on the page instead of back on button \"Proceed to checkout\". People using a keyboard have to start again from the top.",
+      "whyItMatters": "Losing your place after every dialog makes a page very slow to use with a keyboard or screen reader.",
+      "howReproduced": [
+        "Opened http://127.0.0.1:3002/ in a real browser.",
+        "Pressed Enter on button \"Proceed to checkout\", and the \"Checkout\" dialog opened.",
+        "Closed the dialog with button \"Close\".",
+        "Looked for keyboard focus: no control had it."
+      ],
+      "pageUrl": "http://127.0.0.1:3002/",
+      "severity": "moderate",
+      "probeId": "dialog-behavior",
+      "screenshots": [
+        "screenshot-4.png"
+      ],
+      "standardReferences": [
+        "https://www.w3.org/WAI/WCAG22/Understanding/focus-order.html"
+      ],
+      "highlights": [
+        {
+          "screenshot": "screenshot-4.png",
+          "x": 495.15625,
+          "y": 577.15625,
+          "width": 209.375,
+          "height": 46,
+          "viewportWidth": 1280,
+          "viewportHeight": 720,
+          "label": "button \"Proceed to checkout\"",
+          "selector": "#root > div > main > section:nth-of-type(2) > button:nth-of-type(2)"
+        }
+      ],
+      "problem": "dialog-focus-lost",
+      "affected": 1,
+      "wcag": [
+        "2.4.3"
+      ],
+      "advice": "Send focus back to the control that opened the dialog.",
+      "fix": {
+        "status": "proven",
+        "summary": "Send focus back to the control that opened the dialog.",
+        "edits": [],
+        "code": "// Keeps keyboard focus inside an open dialog, and gives it back when the dialog closes.\n// If you can change the dialog itself, <dialog> with showModal() does this without a script.\n(() => {\n  const DIALOGS = '[aria-modal=\"true\"]';\n  let current = null; // The dialog that is open now.\n  let opener = null; // The control that was used last, outside any dialog.\n  let blocked = []; // The rest of the page, while a dialog is open.\n\n  const isOpen = (dialog) => {\n    const box = dialog.getBoundingClientRect();\n    return dialog.checkVisibility({ opacityProperty: true, visibilityProperty: true })\n      && box.right > 0 && box.bottom > 0 && box.left < innerWidth && box.top < innerHeight;\n  };\n  const remember = ({ target }) => {\n    const control = target.closest?.(\"a, button, input, select, textarea, summary, [tabindex]\");\n    if (control && !control.closest(DIALOGS)) opener = control;\n  };\n  document.addEventListener(\"focusin\", remember);\n  document.addEventListener(\"click\", remember, true);\n\n  const update = () => {\n    const dialog = [...document.querySelectorAll(DIALOGS)].filter(isOpen).at(-1) ?? null;\n    if (dialog === current) return;\n    const closed = current;\n    current = dialog;\n    for (const element of blocked) element.inert = false;\n    blocked = [];\n    if (dialog) {\n      for (let part = dialog; part !== document.body && part.parentElement; part = part.parentElement) {\n        for (const other of part.parentElement.children) {\n          // An empty element is the backdrop. A click on it should still close the dialog.\n          const isEmpty = other.childElementCount === 0 && other.textContent.trim() === \"\";\n          if (other === part || other.inert || isEmpty) continue;\n          other.inert = true;\n          blocked.push(other);\n        }\n      }\n      if (dialog.contains(document.activeElement)) return;\n      for (const control of dialog.querySelectorAll(\"a[href], button, input, select, textarea, [tabindex]\")) {\n        control.focus();\n        if (control === document.activeElement) return;\n      }\n      return;\n    }\n    if (dialog || !opener?.isConnected) return;\n    if (document.activeElement === document.body || closed.contains(document.activeElement)) opener.focus();\n  };\n  new MutationObserver(update).observe(document.documentElement, {\n    subtree: true, childList: true, attributes: true, attributeFilter: [\"class\", \"style\", \"hidden\", \"open\", \"aria-hidden\"],\n  });\n  document.addEventListener(\"transitionend\", update);\n  document.addEventListener(\"animationend\", update);\n  update();\n})();",
+        "language": "js",
+        "cause": "",
+        "fixed": 1,
+        "total": 1,
+        "proof": [
+          "Added this script to the page in a real browser, pressed Enter on button \"Proceed to checkout\" and pressed Tab and Shift+Tab all the way round: focus stayed on the dialog's 3 controls.",
+          "Closed the dialog with button \"Close\": focus went back to button \"Proceed to checkout\".",
+          "Afterwards Tab could still reach all 8 controls on the page."
+        ],
+        "images": null
+      }
+    }
+  ],
+  "limitations": [],
+  "screenshots": [
+    "screenshot-0.png",
+    "screenshot-1.png",
+    "screenshot-2.png",
+    "screenshot-3.png",
+    "screenshot-4.png"
+  ],
+  "startedAt": "2026-12-25T06:40:02.127Z",
+  "finishedAt": "2026-12-25T06:40:10.775Z",
+  "error": null,
+  "pageCaptures": [
+    {
+      "pageUrl": "http://127.0.0.1:3002/",
+      "screenshot": "screenshot-0.png",
+      "title": "Broken Shop — A11yForge fixture"
+    }
+  ],
+  "pageFixes": [
+    {
+      "pageUrl": "http://127.0.0.1:3002/",
+      "before": 6,
+      "after": 0
+    }
+  ]
+}

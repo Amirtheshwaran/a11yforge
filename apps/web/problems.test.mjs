@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { ExplorationFindingSchema } from "@a11yforge/shared";
-import { headlineOf, kindOf, limitsOf, pageNameOf, placesOf, problemsOf, statusTextOf } from "./lib/problems.ts";
+import { checksOf, headlineOf, kindOf, limitsOf, noteOf, pageNameOf, placesOf, problemsOf, statusTextOf } from "./lib/problems.ts";
 
 const SITE = "https://shop.test";
 const BOX = { screenshot: "one.png", x: 10, y: 10, width: 50, height: 20, viewportWidth: 1280, viewportHeight: 720, label: "image", selector: "img" };
@@ -123,6 +123,31 @@ describe("the words for one problem", () => {
   });
 });
 
+describe("the note about new words", () => {
+  const words = (text, guessed) => noteOf({ words: { text, from: "the words next to it", guessed } });
+
+  it("asks a person to check a guess, and only says where the rest comes from", () => {
+    assert.deepEqual(words("Search", true), { text: 'Check these words: "Search" is a guess, taken from the words next to it.', check: true });
+    assert.deepEqual(words("Search", false), { text: 'The words "Search" come from the words next to it.', check: false });
+    assert.equal(noteOf({ words: null }), null);
+  });
+
+  it("asks a person to check a picture that is left without a description", () => {
+    const { text, check } = noteOf({ words: { text: "", from: "its size", guessed: true } });
+    assert.match(text, /^Left without a description, because of its size\. Check/);
+    assert.equal(check, true);
+  });
+});
+
+describe("one script for several problems", () => {
+  const scripted = (problem, code) => finding(problem, "/", { category: "confirmed-failure", fix: fix({ edits: [], code, language: "js" }) });
+
+  it("says which problem already has the script", () => {
+    const found = list(scripted("dialog-focus-escape", "keep()"), scripted("dialog-focus-lost", "keep()"), scripted("dialog-escape", "other()"));
+    assert.deepEqual(found.map(({ sameScriptAs }) => sameScriptAs), [null, 1, null]);
+  });
+});
+
 describe("the headline", () => {
   const read = (findings, overrides) => {
     const run = runWith(findings, overrides);
@@ -182,5 +207,27 @@ describe("page names", () => {
     assert.equal(pageNameOf(`${SITE}/new?p=2`), "/new?p=2");
     assert.equal(pageNameOf(`${SITE}/${"long/".repeat(30)}`).length, 60);
     assert.equal(pageNameOf("not an address"), "not an address");
+  });
+});
+
+describe("what was checked", () => {
+  const probe = (probeId, status, title, path = "/") => ({ probeId, status, title, pageUrl: `https://shop.test${path}` });
+
+  it("lists what went well and what there was nothing to check for, once for all pages", () => {
+    const checks = checksOf({ probeResults: [
+      probe("page-axe-scan", "failed", "Automated checks found 4 problems on this page."),
+      probe("keyboard-reach", "passed", "No control was found that Tab skips."),
+      probe("dialog-behavior", "not-applicable", "No dialog opened on this page."),
+      probe("keyboard-reach", "passed", "No control was found that Tab skips.", "/about"),
+      probe("dialog-behavior", "failed", "Keyboard focus can leave an open dialog.", "/about"),
+    ] });
+    assert.deepEqual(checks, [
+      { text: "No control was found that Tab skips.", passed: true, pages: ["https://shop.test/", "https://shop.test/about"] },
+      { text: "No dialog opened on this page.", passed: false, pages: ["https://shop.test/"] },
+    ]);
+  });
+
+  it("leaves out checks that did not finish", () => {
+    assert.deepEqual(checksOf({ probeResults: [probe("page-axe-scan", "not-tested", "The automated checks could not run."), probe("x", "inconclusive", "Unclear.")] }), []);
   });
 });

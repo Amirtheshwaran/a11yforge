@@ -25,6 +25,15 @@ export function apiBase(): string {
   return "http://127.0.0.1:3001";
 }
 
+/** The server answered, but not with what was asked for. */
+export class ApiError extends Error {
+  readonly status: number;
+  constructor(status: number, detail: string) {
+    super(`${status} ${detail}`);
+    this.status = status;
+  }
+}
+
 async function getJson(path: string): Promise<unknown> {
   const res = await fetch(`${apiBase()}${path}${STATIC_DEMO ? ".json" : ""}`, { cache: "no-store" });
   if (!res.ok) {
@@ -35,7 +44,7 @@ async function getJson(path: string): Promise<unknown> {
     } catch {
       /* keep status text */
     }
-    throw new Error(`${res.status} ${detail}`);
+    throw new ApiError(res.status, detail);
   }
   return (await res.json()) as unknown;
 }
@@ -192,41 +201,33 @@ export async function startExploration(url: string): Promise<string> {
   );
 }
 
-export async function fetchExploration(runId: string): Promise<ExplorationRun | null> {
-  const body = (await getJson(`/explorations/${encodeURIComponent(runId)}`)) as {
-    target?: unknown;
-  };
-  // While the run is still going the API returns a bare status stub; the
-  // finished run carries the full target + findings payload.
-  if (typeof body !== "object" || body === null || body.target === undefined) return null;
-  return ExplorationRunSchema.parse(body);
+/** A scan without results: it is still running, or it never got that far. */
+export interface UnfinishedScan {
+  state: ExplorationRun["state"];
+  entryUrl: string;
+  error: string | null;
 }
 
-/** Subscribe to an exploration's event stream. Returns an unsubscribe fn. */
-export function subscribeExplorationEvents(
-  runId: string,
-  onEvent: (event: ExplorationEvent) => void,
-  onError: () => void,
-): () => void {
+export async function fetchExploration(runId: string): Promise<ExplorationRun | UnfinishedScan> {
+  const body = await getJson(`/explorations/${encodeURIComponent(runId)}`);
+  return typeof body === "object" && body !== null && "target" in body ? ExplorationRunSchema.parse(body) : body as UnfinishedScan;
+}
+
+/** Follows a scan step by step until it ends. Returns how to stop following. */
+export function subscribeExplorationEvents(runId: string, onEvent: (event: ExplorationEvent) => void, onEnd: () => void): () => void {
   const source = new EventSource(`${apiBase()}/explorations/${encodeURIComponent(runId)}/events`);
   source.onmessage = (message) => {
     try {
       const raw = JSON.parse(message.data as string) as unknown;
-      if (typeof raw === "object" && raw !== null && (raw as { done?: boolean }).done === true) {
-        source.close(); // Finished scans must not reconnect every few seconds while the tour is idle.
-        return;
+      if (typeof raw === "object" && raw !== null && "done" in raw) {
+        source.close(); // It would reconnect and start again otherwise.
+        onEnd();
+      } else {
+        onEvent(ExplorationEventSchema.parse(raw));
       }
-      onEvent(ExplorationEventSchema.parse(raw));
-    } catch {
-      /* ignore one malformed frame; the run poll still converges */
-    }
+    } catch { /* One unreadable step does not matter: the scan is also asked for its state. */ }
   };
-  source.onerror = () => {
-    onError();
-  };
-  return () => {
-    source.close();
-  };
+  return () => source.close();
 }
 
 export async function cancelExploration(runId: string): Promise<void> {

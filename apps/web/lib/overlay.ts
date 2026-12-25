@@ -68,6 +68,29 @@ export function drawableHighlights(highlights: ElementHighlight[]): ElementHighl
   return highlights.filter(isDrawableHighlight);
 }
 
+/** The smallest box around all of these, which come from one picture. */
+export function boundsOf<T extends Pick<ElementHighlight, "x" | "y" | "width" | "height">>(boxes: T[]): T | null {
+  const [first] = boxes;
+  if (first === undefined) return null;
+  const x = Math.min(...boxes.map((box) => box.x));
+  const y = Math.min(...boxes.map((box) => box.y));
+  return { ...first, x, y, width: Math.max(...boxes.map((box) => box.x + box.width)) - x, height: Math.max(...boxes.map((box) => box.y + box.height)) - y };
+}
+
+/**
+ * Where to move a picture, in percent of its own size, and how far to enlarge it,
+ * so that the marked places are in the middle and the frame stays filled.
+ */
+export function poseFor(boxes: Pick<ElementHighlight, "x" | "y" | "width" | "height" | "viewportWidth" | "viewportHeight">[], largest = 2.4): { x: number; y: number; scale: number } {
+  const bounds = boundsOf(boxes);
+  if (bounds === null) return { x: 0, y: 0, scale: 1 };
+  const { left, top, width, height } = toPercentBox(bounds);
+  const scale = Math.min(largest, Math.max(1, 50 / Math.max(width, height)));
+  const room = (scale - 1) * 50;
+  const toMiddle = (from: number, size: number): number => Math.round(Math.min(room, Math.max(-room, (50 - from - size / 2) * scale)) * 100) / 100 + 0;
+  return { x: toMiddle(left, width), y: toMiddle(top, height), scale };
+}
+
 /** Clip-path cutout for dimming everything except the active box. */
 export function dimCutoutClip(active: PercentBox): string {
   const x2 = active.left + active.width;

@@ -3,17 +3,35 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { TourModel } from "../../lib/tour-model";
+import type { Problem } from "../../lib/problems";
+import type { TourChapter, TourModel } from "../../lib/tour-model";
 import type { TourMotion } from "./SpatialScene";
+import { FixStatus } from "../scan/fix-status";
 import { usePrefersReducedMotion } from "../scene/use-reduced-motion";
-import { groupOf, PROBLEM_GROUPS } from "../../lib/human-copy";
 import { CaptureScene } from "./CaptureScene";
 import { copyTransitionTiming } from "../../lib/tour-motion";
 
 const Scene = dynamic(() => import("./SpatialScene").then((module) => module.SpatialScene), { ssr: false });
 
+const NAMES: Record<TourChapter["kind"], string> = { overview: "Website", finding: "Problem", interaction: "Failure", source: "Code", repair: "Attempt 1", rejection: "Rejected", revision: "Attempt 2", verification: "Proof", summary: "All fixes" };
+
+interface Props {
+  model: TourModel;
+  id?: string;
+  /** Opens the fix for a problem without losing the place in the tour. */
+  onShowFix?: (problem: Problem) => void;
+  /** The list below the tour that has everything in it. */
+  list?: { href: string; label: string };
+}
+
+/** What a problem is about is said on its stop. Its number is what ties it to the picture and the list. */
+function StopButton({ item, current, onClick }: { item: TourChapter; current: boolean; onClick: () => void }): React.JSX.Element {
+  const { problem } = item;
+  return <button type="button" onClick={onClick} aria-current={current ? "step" : undefined} data-number={problem !== null} title={problem?.title} aria-label={problem === null ? undefined : `${problem.number}: ${problem.title}`}>{problem === null ? NAMES[item.kind] : problem.number}</button>;
+}
+
 /** One persistent renderer and one scroll timeline for both recorded and live evidence. */
-export function SpatialTour({ model, id = "spatial-tour", initialFindingId }: { model: TourModel; id?: string; initialFindingId?: string | null }): React.JSX.Element {
+export function SpatialTour({ model, id = "spatial-tour", onShowFix, list }: Props): React.JSX.Element {
   const root = useRef<HTMLElement>(null);
   const sticky = useRef<HTMLDivElement>(null);
   const chapterNav = useRef<HTMLElement>(null);
@@ -33,7 +51,6 @@ export function SpatialTour({ model, id = "spatial-tour", initialFindingId }: { 
   const presented = hasCapture && (ready || useCaptureScene);
   const lastActive = useRef(0);
   const seek = useRef<((progress: number) => void) | null>(null);
-  const restoredFinding = useRef<string | null>(null);
   const onReady = useCallback(() => setReady(true), []);
   const onFail = useCallback(() => setFailed(true), []);
   const count = model.chapters.length;
@@ -46,19 +63,10 @@ export function SpatialTour({ model, id = "spatial-tour", initialFindingId }: { 
     const bounded = Math.max(0, Math.min(count - 1, index));
     window.scrollTo({ top: window.scrollY + rect.top - 58 + distance * bounded / Math.max(1, count - 1), behavior: reduced || instant ? "instant" : "smooth" });
   }, [count, reduced]);
-  const selectFinding = useCallback((findingId: string) => {
-    const index = model.chapters.findIndex((item) => item.finding?.findingId === findingId);
+  const selectProblem = useCallback((problemId: string) => {
+    const index = model.chapters.findIndex((item) => item.problem?.id === problemId);
     if (index >= 0) goTo(index);
   }, [model, goTo]);
-
-  useEffect(() => {
-    if (initialFindingId == null) { restoredFinding.current = null; return; }
-    if (restoredFinding.current === initialFindingId) return;
-    const index = model.chapters.findIndex((item) => item.finding?.findingId === initialFindingId);
-    if (index < 0) { restoredFinding.current = initialFindingId; return; }
-    const frame = requestAnimationFrame(() => { goTo(index, true); restoredFinding.current = initialFindingId; });
-    return () => cancelAnimationFrame(frame);
-  }, [initialFindingId, model, goTo]);
 
   useEffect(() => { motion.current.reduced = reduced; motion.current.wake?.(); }, [reduced]);
   useEffect(() => {
@@ -125,43 +133,50 @@ export function SpatialTour({ model, id = "spatial-tour", initialFindingId }: { 
     panels.current[active]?.scrollTo({ top: 0, behavior: "instant" });
   }, [active, reduced]);
 
-  const categories = [...new Set(model.chapters.flatMap((item) => item.finding === null ? [] : [groupOf(item.finding)]))];
-  if (chapter === undefined) return <p>No recorded tour chapters are available.</p>;
-  const pageChapters = model.chapters.map((item, index) => ({ item, index })).filter(({ item }) => item.kind === "overview" || item.kind === "page");
-  return <section ref={root} id={id} className="spatial-tour" aria-label={`${model.label} spatial tour`} style={{ "--tour-chapters": count } as React.CSSProperties} data-ready={presented} data-renderer={useCaptureScene ? "css" : hasCapture ? "webgl" : "missing"} data-reduced={reduced}>
-    <a className="skip-link" href={`#${id}-end`}>Skip spatial tour</a>
+  if (chapter === undefined) return <p>There is nothing to show for this scan.</p>;
+  return <section ref={root} id={id} className="spatial-tour" aria-label={model.label} style={{ "--tour-chapters": count } as React.CSSProperties} data-ready={presented} data-renderer={useCaptureScene ? "css" : hasCapture ? "webgl" : "missing"} data-reduced={reduced}>
+    <a className="skip-link" href={list?.href ?? `#${id}-end`}>{list === undefined ? "Skip the 3D view" : `Skip the 3D view: ${list.label.toLowerCase()}`}</a>
     <div ref={sticky} className="tour-sticky">
-      <div className="tour-topline"><span><i aria-hidden="true" />{model.label}</span><span title={model.target}>{model.target}</span></div>
-      <div className="tour-stage" role="group" aria-label="Captured website in 3D">
+      <div className="tour-topline">
+        <p><strong>{model.label}</strong> <span>{model.note}</span></p>
+        <div className="tour-view-controls">
+          {hasCapture && <button type="button" aria-pressed={useCaptureScene} onClick={() => { if (useCaptureScene) { setFailed(false); setReady(false); setLightweight(false); setSceneAttempt((value) => value + 1); } else setLightweight(true); }}>Simple view</button>}
+          <button type="button" disabled={systemReduced} aria-pressed={reduced} onClick={() => setUserReduced((value) => !value)}>Less motion</button>
+        </div>
+      </div>
+      <div className="tour-stage" role="group" aria-label="The checked page in 3D">
         {!presented && <div className="tour-capture-fallback">
-          {chapter.imageUrl !== null ? <img src={chapter.imageUrl} alt="Recorded website capture" /> : <p>No page capture is available for this run.</p>}
-          <span role="status">{!hasCapture ? "The browser could not capture this site. Review the access limitation and try a public page." : "Preparing the website for inspection…"}</span>
-          {!hasCapture && <Link href="/#check-site">Check a public page</Link>}
+          {chapter.imageUrl !== null ? <img src={chapter.imageUrl} alt="The page as the browser saw it" /> : <p>There is no picture of this page.</p>}
+          {hasCapture ? <span role="status">Preparing the 3D view…</span> : <Link href="/#check-site">Check another website</Link>}
         </div>}
         {useCaptureScene && <CaptureScene model={model} motion={motion} />}
-        {hasCapture && !failed && !lightweight && <div className="tour-webgl" aria-hidden="true"><Scene key={sceneAttempt} model={model} motion={motion} onReady={onReady} onFail={onFail} onSelect={selectFinding} /></div>}
+        {hasCapture && !failed && !lightweight && <div className="tour-webgl" aria-hidden="true"><Scene key={sceneAttempt} model={model} motion={motion} onReady={onReady} onFail={onFail} onSelect={selectProblem} /></div>}
       </div>
       <div className="tour-copy-scrim" aria-hidden="true" />
-      {model.chapters.map((item, index) => <article key={item.id} ref={(element) => { panels.current[index] = element; }} className={`tour-copy tour-copy-${item.kind}`} data-active={active === index} aria-hidden={active !== index} inert={active !== index}>
-        <p data-tour-copy className="tour-eyebrow">{item.eyebrow}</p>
-        {index === 0 ? <h1 data-tour-copy>{item.title}</h1> : <h2 data-tour-copy>{item.title}</h2>}
-        <p data-tour-copy className="tour-description">{item.body}</p>
-        {item.facts.length > 0 && <ul data-tour-copy className="tour-facts">{item.facts.map((fact, fi) => <li key={`${fi}:${fact}`}>{fact}</li>)}</ul>}
-        {item.focusSteps.length > 0 && <ol data-tour-copy className="tour-focus-order" aria-label="Recorded focus order">{item.focusSteps.map((step, si) => <li key={si} data-failed={step.failed}><span>{si + 1}</span>{step.label}{step.failed && <strong>Escaped</strong>}</li>)}</ol>}
-        {item.kind === "categories" && <div data-tour-copy className="tour-category-controls" role="group" aria-label="Finding categories">{categories.map((category) => <button type="button" key={category} onClick={() => goTo(model.chapters.findIndex((candidate) => candidate.finding !== null && groupOf(candidate.finding) === category))}>{PROBLEM_GROUPS[category].heading}</button>)}</div>}
-        {index === 0 && <button data-tour-copy className="tour-scroll-hint" type="button" onClick={() => goTo(1)}><span aria-hidden="true">↓</span>{model.label === "Live website scan" ? model.chapters.some((item) => item.finding !== null) ? "Explore the problems" : "Review the check" : "Scroll to explore"}</button>}
-        {item.finding !== null && <div data-tour-copy className="tour-finding-actions"><Link href={`/connect?run=${encodeURIComponent(model.id)}&finding=${encodeURIComponent(item.finding.findingId)}`}>How do I fix this? <span aria-hidden="true">↗</span></Link></div>}
-      </article>)}
-      <div className="tour-bottom">
-        <div className="tour-view-controls">
-          {pageChapters.length > 1 && <label>Page <select aria-label="Captured pages" value={pageChapters.find(({ item }) => item.pageUrl === chapter.pageUrl)?.index ?? 0} onChange={(event) => goTo(Number(event.target.value))}>{pageChapters.map(({ item, index }, pageIndex) => <option key={item.id} value={index}>{pageIndex + 1}. {index === 0 ? "First page" : item.title}</option>)}</select></label>}
-          {hasCapture && <button type="button" aria-pressed={useCaptureScene} onClick={() => { if (useCaptureScene) { setFailed(false); setReady(false); setLightweight(false); setSceneAttempt((value) => value + 1); } else setLightweight(true); }}>{useCaptureScene ? "Lightweight 3D" : "Full 3D"}<span aria-hidden="true"> ⇄</span></button>}
-        </div>
-        <div className="tour-position"><span>SCROLL TO INSPECT</span><span>{String(active + 1).padStart(2, "0")} / {String(count).padStart(2, "0")}</span></div>
-        <progress ref={rail} max={1} value={0} aria-label="Spatial tour progress" />
-        <nav ref={chapterNav} className="tour-chapter-nav" aria-label="Tour chapters">{model.chapters.map((item, index) => <button key={item.id} type="button" onClick={() => goTo(index)} aria-current={active === index ? "step" : undefined}><span>{String(index + 1).padStart(2, "0")}</span>{item.kind === "finding" && item.finding !== null ? `Issue ${model.chapters.slice(0, index + 1).filter((entry) => entry.finding !== null).length}` : item.kind === "rejection" ? "Rejected" : item.kind === "verification" ? "Proof" : item.kind === "interaction" ? "Interaction" : item.kind === "overview" ? "Website" : item.kind === "page" ? item.eyebrow.replace("CAPTURED ", "") : item.kind.charAt(0).toUpperCase() + item.kind.slice(1)}</button>)}</nav>
-        <div className="tour-step-controls"><button type="button" disabled={active === 0} onClick={() => goTo(active - 1)} aria-label="Previous tour chapter">← Previous</button><button type="button" disabled={systemReduced} aria-pressed={reduced} onClick={() => setUserReduced((value) => !value)} aria-label="Reduce tour motion">{reduced ? "Reduced motion on" : "Reduce motion"}</button><button type="button" disabled={active === count - 1} onClick={() => goTo(active + 1)} aria-label="Next tour chapter">Next →</button></div>
-      </div>
+      {model.chapters.map((item, index) => {
+        const { problem } = item;
+        return <article key={item.id} ref={(element) => { panels.current[index] = element; }} className={`tour-copy tour-copy-${item.kind}`} data-active={active === index} aria-hidden={active !== index} inert={active !== index}>
+          {item.eyebrow !== "" && <p data-tour-copy className="tour-eyebrow">{item.eyebrow}</p>}
+          {index === 0 ? <h1 id={`${id}-title`} tabIndex={-1} data-tour-copy>{item.title}</h1> : <h2 data-tour-copy>{item.title}</h2>}
+          <p data-tour-copy className="tour-description">{item.body}</p>
+          {item.facts.length > 0 && <ul data-tour-copy className="tour-facts">{item.facts.map((fact, fi) => <li key={`${fi}:${fact}`}>{fact}</li>)}</ul>}
+          {item.focusSteps.length > 0 && <ol data-tour-copy className="tour-focus-order" aria-label="Where focus went">{item.focusSteps.map((step, si) => <li key={si} data-failed={step.failed}><span>{si + 1}</span>{step.label}{step.failed && <strong>{problem?.kind === "keyboard-trap" ? "Stuck" : "Escaped"}</strong>}</li>)}</ol>}
+          {problem !== null && <p data-tour-copy className="tour-status"><FixStatus problem={problem} /></p>}
+          {problem !== null && onShowFix !== undefined && <div data-tour-copy className="tour-actions"><button type="button" className="solid-button" onClick={() => onShowFix(problem)}>How do I fix this?</button></div>}
+          {(index === 0 || item.kind === "summary") && list !== undefined && <div data-tour-copy className="tour-actions">
+            <a className="solid-button" href={list.href}>{list.label}</a>
+            {index === 0 && count > 1 && <button type="button" className="quiet-button" onClick={() => goTo(1)}>Walk through them <span aria-hidden="true">↓</span></button>}
+          </div>}
+          {index === 0 && list === undefined && <div data-tour-copy className="tour-actions"><button type="button" className="solid-button" onClick={() => goTo(1)}>Follow the repair <span aria-hidden="true">↓</span></button></div>}
+        </article>;
+      })}
+      {count > 1 && <div className="tour-bottom">
+        <progress ref={rail} max={1} value={0} aria-label="How far through" />
+        <button type="button" disabled={active === 0} onClick={() => goTo(active - 1)}><span aria-hidden="true">← </span>Previous</button>
+        <span className="tour-position">{active + 1} of {count}</span>
+        <nav ref={chapterNav} className="tour-chapter-nav" aria-label="Stops">{model.chapters.map((item, index) => <StopButton key={item.id} item={item} current={active === index} onClick={() => goTo(index)} />)}</nav>
+        <button type="button" disabled={active === count - 1} onClick={() => goTo(active + 1)}>Next<span aria-hidden="true"> →</span></button>
+      </div>}
     </div>
     <div id={`${id}-end`} className="tour-end" />
   </section>;

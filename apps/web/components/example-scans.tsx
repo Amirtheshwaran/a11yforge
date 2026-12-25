@@ -27,10 +27,9 @@ export function ExampleScans(): React.JSX.Element | null {
   if (list === null || list.examples.length === 0) return null;
   const scannedOn = dateOf(list.examples[0]?.scannedAt ?? list.generatedAt);
   return <section className="example-scans" aria-labelledby="example-scans-title">
-    <p className="mono-label">EXAMPLE SCANS</p>
-    <h2 id="example-scans-title">See real results first.</h2>
+    <h2 id="example-scans-title">See what it found on well-known sites.</h2>
     <p className="example-scans-note">
-      Automated checks of {list.examples.length} well-known home pages{scannedOn !== "" ? `, run on ${scannedOn}` : ""}. Each covers one page as the test browser saw it, signed out and sometimes in a regional version, and is not a full audit. Sites change, and sites that blocked the test browser are left out.
+      Checks of {list.examples.length} home pages{scannedOn !== "" ? `, run on ${scannedOn}` : ""}. Each covers one page as the test browser saw it, signed out and sometimes in a regional version, and is not a full audit. Sites change, and sites that blocked the test browser are left out.
     </p>
     <div className="example-scans-filter">
       <label htmlFor="example-filter">Find a site</label>
@@ -39,7 +38,7 @@ export function ExampleScans(): React.JSX.Element | null {
     </div>
     <ul className="example-scans-list">
       {shown.map((example) => <li key={example.runId}>
-        <Link href={`/explore/${encodeURIComponent(example.runId)}?url=${encodeURIComponent(example.url)}`}>
+        <Link href={`/explore/${encodeURIComponent(example.runId)}`}>
           <span className="example-name">{example.name}</span>
           <span className="example-host">{hostOf(example.url)}</span>
           <span className="example-count">

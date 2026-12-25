@@ -64,7 +64,7 @@ type LivePhase = "idle" | "starting" | "running" | "done" | "failed";
 
 export default function DemoPage(): React.JSX.Element {
   const [showDetails, setShowDetails] = useState(false);
-  return <main><RecordedExperience /><SiteCheck /><details className="tour-technical" onToggle={(event) => setShowDetails(event.currentTarget.open)}><summary>Developer details · original repair artifacts, diff, compiler results, and verification</summary>{showDetails && <RecordedConsole />}</details></main>;
+  return <main><RecordedExperience /><SiteCheck title="Now look at your own website." text="Enter any public address. Checking it takes less than a minute, and no AI model is involved." /><details className="tour-technical" onToggle={(event) => setShowDetails(event.currentTarget.open)}><summary>Developer details · original repair artifacts, diff, compiler results, and verification</summary>{showDetails && <RecordedConsole />}</details></main>;
 }
 
 function RecordedConsole() {

@@ -78,7 +78,7 @@ function SourceInspection({ runId, findingId }: { runId: string; findingId: stri
     if (runId === "") return;
     let active = true;
     void fetchExploration(runId).then((res) => {
-      if (active && res !== null) setExploration(res);
+      if (active && "target" in res) setExploration(res);
     }).catch((err: unknown) => { if (active) setError(err instanceof Error ? err.message : "The website check could not be loaded."); });
     return () => {
       active = false;

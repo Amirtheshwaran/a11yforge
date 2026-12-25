@@ -18,7 +18,7 @@ import {
   type RunExplorationOptions,
 } from "@a11yforge/engine";
 import { isPrivateTargetsAllowed } from "@a11yforge/engine";
-import { resolveDataDir, resolveLiveRunsDir } from "./runs.js";
+import { findBundledDir, resolveDataDir, resolveLiveRunsDir } from "./runs.js";
 import type { ApiLimits } from "./rate-limit.js";
 
 /**
@@ -84,16 +84,24 @@ function forgetOldScans(): void {
   for (const { runId } of finished.slice(0, -MAX_FINISHED_IN_MEMORY)) records.delete(runId);
 }
 
-/** Finished evidence remains readable after a service restart. Never resume a lost browser. */
+/** A finished scan can be read again after a restart. A running one is lost with its browser. */
+async function readSavedScan(runsDir: string, runId: string): Promise<ExplorationRun | null> {
+  try {
+    const { success, data } = ExplorationRunSchema.safeParse(JSON.parse(await readFile(join(runsDir, runId, "exploration.json"), "utf8")));
+    return success && data.runId === runId && data.state !== "RUNNING" ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Looks in memory, then among the saved scans, then among the ones that ship with the app. */
 async function findRecord(runId: string): Promise<ExplorationRecord | undefined> {
   const active = records.get(runId);
   if (active !== undefined) return active;
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(runId)) return undefined;
-  const runsDir = resolveLiveRunsDir();
-  try {
-    const parsed = ExplorationRunSchema.safeParse(JSON.parse(await readFile(join(runsDir, runId, "exploration.json"), "utf8")));
-    if (!parsed.success || parsed.data.runId !== runId || parsed.data.state === "RUNNING") return undefined;
-    const run = parsed.data;
+  for (const runsDir of [resolveLiveRunsDir(), findBundledDir("scans")]) {
+    const run = runsDir === null ? null : await readSavedScan(runsDir, runId);
+    if (runsDir === null || run === null) continue;
     const record: ExplorationRecord = {
       runId, entryUrl: run.target.entryUrl, runsDir, state: run.state,
       run, error: run.error, events: [], listeners: new Set(),
@@ -102,7 +110,8 @@ async function findRecord(runId: string): Promise<ExplorationRecord | undefined>
     records.set(runId, record);
     forgetOldScans();
     return record;
-  } catch { return undefined; }
+  }
+  return undefined;
 }
 
 /** The seeded example gallery, limited to runs whose saved evidence still exists. */
@@ -156,9 +165,10 @@ function appendEvent(record: ExplorationRecord, incoming: Pick<ExplorationEvent,
   }
 }
 
-function publicRun(record: ExplorationRecord): ExplorationRun | { runId: string; state: string } {
+function publicRun(record: ExplorationRecord): ExplorationRun | Pick<ExplorationRecord, "runId" | "state" | "entryUrl" | "error"> {
   if (record.run !== null) return record.run;
-  return { runId: record.runId, state: record.state };
+  const { runId, state, entryUrl, error } = record;
+  return { runId, state, entryUrl, error };
 }
 
 export function registerExplorationRoutes(app: FastifyInstance, limits: ApiLimits): void {
@@ -227,8 +237,9 @@ export function registerExplorationRoutes(app: FastifyInstance, limits: ApiLimit
         record.finishedAt = run.finishedAt;
       })
       .catch((error: unknown) => {
+        app.log.error({ err: error, runId }, "the scanner crashed");
         record.state = "FAILED";
-        record.error = error instanceof Error ? error.message : "Exploration failed.";
+        record.error = "The scanner stopped unexpectedly. Please try again.";
         record.finishedAt = new Date().toISOString();
         appendEvent(record, { stage: "done", status: "failed", message: record.error });
       })

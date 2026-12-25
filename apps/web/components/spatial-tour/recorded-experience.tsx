@@ -10,9 +10,9 @@ import { SpatialTour } from "./spatial-tour";
 
 const underBasePath = (capture: RecordedSpatialReplay["before"]): RecordedSpatialReplay["before"] => ({ ...capture, imageUrl: `${BASE_PATH}${capture.imageUrl}` });
 
-export function RecordedExperience({ home = false }: { home?: boolean }): React.JSX.Element {
+export function RecordedExperience(): React.JSX.Element {
   const [data, setData] = useState<{ run: RunViewModel; diffs: Record<number, string>; replay: RecordedSpatialReplay | null } | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     let live = true;
     void fetchRun("demo").then(async (run) => {
@@ -28,10 +28,10 @@ export function RecordedExperience({ home = false }: { home?: boolean }): React.
         replay = hex === replay.patchSha256 ? { ...replay, before: underBasePath(replay.before), after: underBasePath(replay.after) } : null;
       }
       if (live) setData({ run, diffs: Object.fromEntries(entries), replay });
-    }).catch((err: unknown) => { if (live) setError(err instanceof Error ? err.message : "Recorded evidence could not be loaded."); });
+    }).catch(() => { if (live) setFailed(true); });
     return () => { live = false; };
   }, []);
-  const model = useMemo(() => data === null ? null : recordedTourModel(data.run, artifactSrc, data.diffs, home, data.replay), [data, home]);
-  if (model === null) return <section className="tour-awaiting" role="status"><p className="mono-label">RECORDED REAL REPAIR</p><h1>{home ? "See where your website is hard to use." : "Watch a real repair, from failure to proof."}</h1><p>{error ?? "Loading the recorded browser evidence…"}</p>{error !== null && <button type="button" onClick={() => window.location.reload()}>Retry recorded evidence</button>}</section>;
+  const model = useMemo(() => data === null ? null : recordedTourModel(data.run, artifactSrc, data.diffs, data.replay), [data]);
+  if (model === null) return <section className="tour-awaiting"><h1>A recorded repair, from failure to proof.</h1><p role="status">{failed ? "The recording could not be loaded." : "Loading the recording…"}</p>{failed && <button type="button" className="solid-button" onClick={() => window.location.reload()}>Try again</button>}</section>;
   return <SpatialTour model={model} />;
 }

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildServer } from "./index.js";
 import {
-  findBundledDemoDir,
+  findBundledDir,
   resolveDataDir,
   resolveLiveRunsDir,
   resolveRunsDirWithSource,
@@ -51,7 +51,7 @@ describe("runtime directories", () => {
   });
 
   it("finds the committed recorded-demo bundle from the package tree", () => {
-    assert.ok(findBundledDemoDir() !== null);
+    assert.ok(findBundledDir("accepted-run") !== null);
   });
 
   it("falls back to the bundled demo when the local runs dir is empty", async () => {
@@ -61,7 +61,7 @@ describe("runtime directories", () => {
       process.env["A11YFORGE_RUNS_DIR"] = empty;
       const { dir, source } = resolveRunsDirWithSource();
       assert.equal(source, "bundled-recorded");
-      assert.equal(dir, findBundledDemoDir());
+      assert.equal(dir, findBundledDir("accepted-run"));
     } finally {
       await rm(empty, { recursive: true, force: true });
     }

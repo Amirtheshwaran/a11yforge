@@ -3,14 +3,13 @@
 import { type RefObject, useEffect, useRef, useState } from "react";
 import type { TourChapter, TourModel } from "../../lib/tour-model";
 import { tourSegment } from "../../lib/tour-model";
+import { poseFor, toPercentBox } from "../../lib/overlay";
 import { followProgress } from "../../lib/tour-motion";
 import type { TourMotion } from "./SpatialScene";
 
 function capturePose(chapter: TourChapter | undefined): { x: number; y: number; scale: number } {
-  const box = chapter?.highlight;
-  if (box == null || chapter?.source != null) return { x: 0, y: 0, scale: 1 };
-  const scale = Math.min(2.4, Math.max(1, 0.5 / Math.max(box.width / box.viewportWidth, box.height / box.viewportHeight)));
-  return { x: (0.5 - (box.x + box.width / 2) / box.viewportWidth) * 100 * scale, y: (0.5 - (box.y + box.height / 2) / box.viewportHeight) * 100 * scale, scale };
+  if (chapter === undefined || chapter.source !== null || chapter.kind === "overview" || chapter.kind === "summary") return poseFor([]);
+  return poseFor(chapter.markers.map(({ box }) => box));
 }
 
 /** CSS perspective keeps the real page spatial when WebGL is unavailable or disabled. */
@@ -51,12 +50,14 @@ export function CaptureScene({ model, motion }: { model: TourModel; motion: RefO
     motion.current.wake = wake; wake();
     return () => { cancelAnimationFrame(raf); if (motion.current.wake === wake) motion.current.wake = null; };
   }, [model, motion]);
-  const box = chapter?.highlight;
   return <div className="tour-css-scene">
     <div ref={object} className="tour-css-object" data-overview={active === 0}>
       {chapter?.imageUrl != null && chapter.imageUrl !== failedUrl ? <div className="tour-css-capture">
         <img key={chapter.imageUrl} src={chapter.imageUrl} alt="Actual website captured during this check" onError={() => setFailedUrl(chapter.imageUrl)} />
-        {box != null && <span className="tour-css-highlight" aria-hidden="true" style={{ left: `${100 * box.x / box.viewportWidth}%`, top: `${100 * box.y / box.viewportHeight}%`, width: `${100 * box.width / box.viewportWidth}%`, height: `${100 * box.height / box.viewportHeight}%` }} />}
+        {chapter.markers.map(({ box, problemId }, index) => {
+          const { left, top, width, height } = toPercentBox(box);
+          return <span key={`${problemId}:${index}`} className="tour-css-highlight" aria-hidden="true" style={{ left: `${left}%`, top: `${top}%`, width: `${width}%`, height: `${height}%` }} />;
+        })}
       </div> : <p className="tour-capture-missing">This page capture could not load. The recorded findings remain available below.</p>}
       {chapter?.source != null && <pre className="tour-css-source"><code>{chapter.source.path}{"\n\n"}{chapter.source.text}</code></pre>}
     </div>
