@@ -13,6 +13,7 @@ export const PROBE_WCAG: Record<string, string[]> = {
   "keyboard-trap": ["2.1.2"],
   "focus-not-visible": ["2.4.7"],
   "focus-out-of-sight": ["2.4.7"],
+  "focus-covered": ["2.4.11"],
   "unreachable-control": ["2.1.1"],
   "mouse-only-control": ["2.1.1"],
   "tabs-not-reachable": ["2.1.1"],
@@ -81,7 +82,8 @@ function projectAxeRule(result: ProbeResult, ruleId: string, index: number): Exp
     whyItMatters: words.why,
     howReproduced: [
       `Opened ${result.pageUrl} in a real browser.`,
-      `Ran the automated "${ruleId}" check inside the page.`,
+      ...(typeof first["opening"] === "string" ? [first["opening"]] : []),
+      `Ran the automated "${ruleId}" check ${first["opening"] === undefined ? "inside the page" : "in the dialog"}.`,
       ...selectors.slice(0, 5).map((selector) => `Flagged: ${selector}.`),
     ],
     pageUrl: result.pageUrl,

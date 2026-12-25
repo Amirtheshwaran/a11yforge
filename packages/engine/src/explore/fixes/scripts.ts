@@ -54,8 +54,8 @@ ${hold ? `    for (const element of blocked) element.inert = false;
       for (let part = dialog; part !== document.body && part.parentElement; part = part.parentElement) {
         for (const other of part.parentElement.children) {
           // An empty element is the backdrop. A click on it should still close the dialog.
-          const isEmpty = other.childElementCount === 0 && other.textContent.trim() === "";
-          if (other === part || other.inert || isEmpty) continue;
+          const isBackdrop = other.childElementCount === 0 && other.textContent.trim() === "" && other.tabIndex < 0;
+          if (other === part || other.inert || isBackdrop) continue;
           other.inert = true;
           blocked.push(other);
         }

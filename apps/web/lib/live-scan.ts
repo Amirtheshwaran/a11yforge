@@ -49,5 +49,8 @@ export function liveView(events: ExplorationEvent[]): LiveView {
     return { id, label, state, message: failed?.message ?? (state === "running" ? own.at(-1)?.message ?? "" : "") };
   });
   const shot = events.filter(({ screenshot }) => screenshot !== null).at(-1);
-  return { page, picture: shot?.screenshot ?? null, caption: shot?.message ?? "", rows, status: events.filter(({ step }) => !step).at(-1)?.message ?? "" };
+  // What went wrong would be replaced before anyone can hear it, so it is said together with what comes next.
+  const [before, latest] = [undefined, undefined, ...events.filter(({ step }) => !step)].slice(-2);
+  const status = [before?.status === "failed" ? before.message : "", latest?.message ?? ""].join(" ").trim();
+  return { page, picture: shot?.screenshot ?? null, caption: shot?.message ?? "", rows, status };
 }

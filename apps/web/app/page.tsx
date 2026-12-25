@@ -6,7 +6,7 @@ import { RUN_LOCALLY_URL, STATIC_DEMO } from "../lib/site";
 
 const STEPS = [
   ["It opens your site in a real browser.", "Up to three pages, the way a visitor sees them."],
-  ["It finds what gets in people’s way.", "Automated rules, every stop of the Tab key, and the dialogs that open."],
+  ["It finds what gets in people’s way.", "It runs automated rules, goes through the page with the Tab key, and opens dialogs and menus."],
   ["It tries a fix on the page.", "Only in our own browser. Nothing on your real site changes."],
   ["It keeps only what works.", "The check that found the problem runs again. You get the change to copy, with the proof."],
 ] as const;

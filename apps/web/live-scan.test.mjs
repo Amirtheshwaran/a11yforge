@@ -64,6 +64,13 @@ describe("the live view of a scan", () => {
     assert.deepEqual(rowsOf(view).open, ["failed", "https://shop.test/b did not open."]);
   });
 
+  it("reads out why pages were skipped, even when the next one follows at once", () => {
+    const gone = (name) => [[2, "exploring", "running", `Opening https://shop.test/${name}.`], [2, "exploring", "failed", `There is no page at https://shop.test/${name} (error 404).`]];
+    const pages = [...START, ...gone("a"), ...gone("b"), [2, "exploring", "running", "Opening https://shop.test/c."]];
+    assert.equal(liveView(events(...pages)).status, "There is no page at https://shop.test/b (error 404). Opening https://shop.test/c.");
+    assert.equal(liveView(events(...pages.slice(0, -1))).status, "There is no page at https://shop.test/b (error 404).");
+  });
+
   it("does not wait for fixes that were not needed", () => {
     const view = liveView(events(...START, ...CHECKS, [1, "scanning", "passed", "x"], [1, "interacting", "passed", "x"], [1, "reviewing", "running", "Saving the result."]));
     assert.deepEqual(view.rows.map(({ state }) => state), ["done", "done", "done", "skipped"]);

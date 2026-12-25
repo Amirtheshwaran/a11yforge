@@ -38,7 +38,7 @@ export const reachProbe: AccessibilityProbe = {
     const controls = await ctx.page.evaluate(listUnreachable);
     if (controls.length === 0) {
       return [buildProbeResult(ctx, {
-        probeId: PROBE_ID, status: "passed", title: "No control was found that Tab skips.",
+        probeId: PROBE_ID, status: ctx.blocked ? "inconclusive" : "passed", title: "No control was found that Tab skips.",
         humanSummary: "Everything on the page that is marked as a control can take keyboard focus. Click handlers added by scripts cannot be seen from the page, so they are not covered.",
         startedAt,
       })];

@@ -1,6 +1,7 @@
 import type { Page } from "playwright";
 import type { ProbeResult } from "@a11yforge/shared";
-import { findHiding, focusShows } from "../focus-visibility.js";
+import { startAtTop } from "../dialogs.js";
+import { findCover, findHiding, focusShows, type Cover } from "../focus-visibility.js";
 import type { ElementFacts } from "../page-tools.js";
 import {
   buildProbeResult,
@@ -15,10 +16,11 @@ import {
 /**
  * Walks the page with the Tab key, as someone without a mouse would.
  *
- * Three failures are reported, and only when they were seen to happen: focus
+ * Four failures are reported, and only when they were seen to happen: focus
  * that no ordinary key can move on (a trap), focus that changes nothing on
- * screen, and focus that goes to a slide or menu nobody can see. What the walk
- * could not reach within its limit is said, not guessed.
+ * screen, focus that goes to a slide or menu nobody can see, and focus that
+ * something else lies over. What the walk could not reach within its limit is
+ * said, not guessed.
  */
 
 export interface FocusStop extends ElementFacts {
@@ -74,8 +76,25 @@ export function focusById(id: number): boolean {
   return el !== null && tools.activeElement() === el;
 }
 
-const MAX_PIXEL_CHECKS = 40;
-const MAX_FOCUS_SHOTS = 3;
+const MAX_FOCUS_SHOTS = 4;
+/** Pages take the focus away now and then, but no walk may go on forever. */
+const MAX_RETURNS = 5;
+/** Enough to pass whatever sticks to the top of the screen a few times. */
+const MAX_STEPS_BACK = 40;
+
+/** Runs inside the page: whether a control is still where it was, so that a picture taken then fits. */
+function isStillThere({ id, box }: Pick<ElementFacts, "id" | "box">): boolean {
+  const tools = window.__a11yforge;
+  const el = tools.byId(id);
+  const now = el === null ? null : tools.boxOf(el);
+  return now !== null && box !== null && now.x === box.x && now.y === box.y && now.scrollY === box.scrollY;
+}
+
+/** Runs inside the page: whether anything stays in place while the page scrolls. */
+const hasBars = (): boolean => window.__a11yforge.queryAll("body *").some((el) => {
+  const { position } = getComputedStyle(el);
+  return (position === "fixed" || position === "sticky") && window.__a11yforge.isRendered(el);
+});
 
 /** Presses a key and waits as a person would, so a script that moves focus right afterwards has its say. */
 async function pressKey(page: Page, key: string): Promise<ReturnType<typeof readFocus>> {
@@ -100,17 +119,45 @@ async function findWayOut(page: Page, loop: FocusStop[]): Promise<string | null>
   return null;
 }
 
-/** Runs inside the page: focuses the first unvisited stop after the given ones. */
-function focusNextAfter({ after, visited }: { after: number[]; visited: number[] }): boolean {
+/** Runs inside the page: focuses the first unvisited stop after the given ones. False when focus did not stay there, null when none is left. */
+function focusNextAfter({ after, visited }: { after: number[]; visited: number[] }): boolean | null {
   const tools = window.__a11yforge;
   const stops = tools.tabStops();
   const from = Math.max(...after.map((id) => stops.findIndex((el) => tools.idOf(el) === id)));
   const next = stops.slice(from + 1).find((el) => !visited.includes(tools.idOf(el)));
-  if (next === undefined) return false;
+  if (next === undefined) return null;
   // Step onto the element before it, so the next Tab press lands on it normally.
   (next as HTMLElement).focus();
   return tools.activeElement() === next;
 }
+
+interface Missed {
+  count: number;
+  labels: string[];
+  /** One that comes right after a visited control, or first of all, and was not tried again yet. */
+  next: { id: number; label: string; before: number | null } | null;
+}
+
+/** Runs inside the page: the controls that Tab should come to and that were not visited. */
+function findMissed({ visited, tried }: { visited: number[]; tried: number[] }): Missed {
+  const tools = window.__a11yforge;
+  const groupOf = (el: Element | null): string | null => (el instanceof HTMLInputElement && el.type === "radio" && el.name !== "" ? el.name : null);
+  const groups = new Set(visited.map((id) => groupOf(tools.byId(id))));
+  const stops = tools.tabStops();
+  const missed = stops.filter((el) => !visited.includes(tools.idOf(el)) && (groupOf(el) === null || !groups.has(groupOf(el))));
+  const beforeOf = (el: Element): number | null => {
+    const before = stops[stops.indexOf(el) - 1];
+    return before === undefined ? null : tools.idOf(before);
+  };
+  const next = missed.find((el) => !tried.includes(tools.idOf(el)) && [null, ...visited].includes(beforeOf(el)));
+  return {
+    count: missed.length, labels: missed.slice(0, 20).map((el) => tools.describe(el).label),
+    next: next === undefined ? null : { id: tools.idOf(next), label: tools.describe(next).label, before: beforeOf(next) },
+  };
+}
+
+/** Runs inside the page: whether an open dialog keeps everything else out of reach. */
+const isInDialog = (): boolean => window.__a11yforge.openDialogs().some((dialog) => window.__a11yforge.isModal(dialog));
 
 export const keyboardProbe: AccessibilityProbe = {
   id: "keyboard-traversal",
@@ -129,39 +176,92 @@ export const keyboardProbe: AccessibilityProbe = {
     const unseen: { stop: FocusStop; screenshot: string | null }[] = [];
     /** Controls that are out of sight, by the part of the page that hides them. */
     const hidden = new Map<number, { stops: FocusStop[]; frame: ElementFacts | null; screenshot: string | null }>();
-    let shotAtScroll: { scrollY: number; name: string } | null = null;
+    /** Controls that something else lies over. Those with `isWayBack` only when Shift+Tab moved to them. */
+    const covered: { stop: FocusStop; cover: Cover; screenshot: string | null; isWayBack: boolean }[] = [];
+    let lastShot: { of: FocusStop; name: string } | null = null;
     let focusShots = 0;
     let checkedForVisibility = 0;
-    let pixelChecks = 0;
-    let beyondChecks = 0;
+    let notLookedAt = 0;
+    let walkingSince = Date.now();
+    let msOfLooks = 0;
+    let longestLook = 500;
     const moving: string[] = [];
+    const elsewhere: string[] = [];
     let presses = 0;
     let staying = 0;
     let nowhere = 0;
     let reachedEnd = false;
+    let endedIn: "dialog" | null = null;
+    let endedBecause = "there are too many for one check";
+
+    /** Looks for signs of focus on the screen, unless the rest of the walk needs the time. Coming to the end of the page matters more. */
+    const lookAt = async (stop: FocusStop): Promise<Awaited<ReturnType<typeof focusShows>> | null> => {
+      const stepsLeft = Math.max(0, Math.min(ctx.maxTabSteps, ctx.surface.keyboardOrderSize) - walk.length) + MAX_STEPS_BACK;
+      const msPerStep = walk.length < 5 ? 50 : (Date.now() - walkingSince - msOfLooks) / walk.length;
+      if (ctx.timeLeft() < stepsLeft * msPerStep * 1.2 + longestLook) return null;
+      const since = Date.now();
+      const seen = await focusShows(page, stop);
+      msOfLooks += Date.now() - since;
+      longestLook = Math.max(longestLook, Date.now() - since);
+      return seen;
+    };
+
+    /** A picture with this control on it. Controls in the same view share one. */
+    const shoot = async (stop: FocusStop): Promise<string | null> => {
+      if (lastShot !== null && (await page.evaluate(isStillThere, lastShot.of))) return lastShot.name;
+      if (focusShots >= MAX_FOCUS_SHOTS) return null;
+      focusShots += 1;
+      const name = await ctx.captureScreenshot();
+      lastShot = name === null ? null : { of: stop, name };
+      return name;
+    };
+
+    /** Whether something lies over this control, so that nobody can see it. */
+    const isCovered = async (stop: FocusStop, isWayBack: boolean): Promise<boolean> => {
+      const cover = await page.evaluate(findCover, stop.id);
+      if (cover === null) return false;
+      if (!stop.hasCursor) {
+        // Focus may still show at the edge, or the cover may be on its way out.
+        const { answer, box } = await focusShows(page, stop, true);
+        if (answer === "yes" || (await page.evaluate(findCover, stop.id)) === null) return false;
+        stop.box = box;
+      }
+      const problem = `Focus went to ${stop.label}, but ${cover.called} lay over it.`;
+      ctx.say(problem);
+      trace.record("focus-covered", problem);
+      covered.push({ stop, cover, screenshot: await shoot(stop), isWayBack });
+      return true;
+    };
 
     const visit = async (stop: FocusStop): Promise<void> => {
       visitedAt.set(stop.id, walk.length);
       walk.push(stop);
       trace.record("tab-step", `Focus moved to ${stop.label}.`);
       ctx.say(`Pressed Tab: focus moved to ${stop.label}.`);
-      if (stop.hasCursor || stop.presses > 1) return;
-      if (stop.outlined) {
-        checkedForVisibility += 1;
+      if (stop.presses > 1) return;
+      if (stop.outlined || (await isCovered(stop, false))) {
+        if (!stop.hasCursor) checkedForVisibility += 1;
         return;
       }
+      if (stop.hasCursor) return;
       const hiding = await page.evaluate(findHiding, stop.id);
       const place = hiding === null ? undefined : hidden.get(hiding.frame?.id ?? hiding.part);
       if (place === undefined) {
-        if (pixelChecks >= MAX_PIXEL_CHECKS) {
-          beyondChecks += 1;
+        const seen = await lookAt(stop);
+        if (seen === null) {
+          notLookedAt += 1;
           return;
         }
-        pixelChecks += 1;
-        const shows = await focusShows(page, stop);
+        const { answer: shows, box } = seen;
+        stop.box = box;
         if (shows === "unclear") {
           moving.push(stop.label);
           trace.record("focus-unclear", `The page keeps moving around ${stop.label}, so whether focus can be seen there was not judged.`);
+          return;
+        }
+        if (shows === "elsewhere") {
+          elsewhere.push(stop.label);
+          trace.record("focus-unclear", `With focus on ${stop.label}, only something else on the page looked different.`);
           return;
         }
         if (shows === "yes") {
@@ -190,13 +290,26 @@ export const keyboardProbe: AccessibilityProbe = {
         hidden.set(hiding.frame?.id ?? hiding.part, { stops: [stop], frame, screenshot });
         return;
       }
-      const scrollY = stop.box?.scrollY ?? 0;
-      if (shotAtScroll?.scrollY !== scrollY && focusShots < MAX_FOCUS_SHOTS) {
-        const name = await ctx.captureScreenshot();
-        focusShots += 1;
-        shotAtScroll = name === null ? null : { scrollY, name };
+      unseen.push({ stop, screenshot: await shoot(stop) });
+    };
+
+    /** On the way down, controls come up from below. Only on the way back do they end up behind a bar at the top. */
+    const walkBack = async (last: FocusStop): Promise<void> => {
+      ctx.say("Going back with Shift+Tab, to see whether anything gets in the way.");
+      await page.evaluate(focusById, last.id);
+      const passed = new Set([last.id]);
+      let current = last;
+      let stayed = 0;
+      while (passed.size <= MAX_STEPS_BACK && !ctx.outOfTime()) {
+        ctx.checkCancelled();
+        const { stop } = await pressKey(page, "Shift+Tab");
+        if (stop?.id === current.id && (stayed += 1) < stop.presses) continue;
+        if (stop === null || passed.has(stop.id)) break;
+        passed.add(stop.id);
+        [current, stayed] = [stop, 0];
+        if (!stop.outlined && stop.presses === 1 && !covered.some((known) => known.stop.id === stop.id)) await isCovered(stop, true);
       }
-      unseen.push({ stop, screenshot: shotAtScroll?.scrollY === scrollY ? shotAtScroll.name : null });
+      trace.record("way-back", `Went back past ${plural(passed.size - 1, "control")} with Shift+Tab.`);
     };
 
     /** Records a trap when no ordinary key leads out of `loop`. */
@@ -243,21 +356,46 @@ export const keyboardProbe: AccessibilityProbe = {
       }));
     };
 
+    const tried: number[] = [];
+    /** How much of the walk was behind us when it last went back. Those controls are known, so meeting them again is no trap. */
+    let known = 0;
+    /** Goes back to where controls were passed over, in case a script had just moved the focus away. False when there is nothing left to try. */
+    const goBack = async (): Promise<boolean> => {
+      const { next } = await page.evaluate(findMissed, { visited: [...visitedAt.keys()], tried });
+      if (next === null || tried.length >= MAX_RETURNS) return false;
+      tried.push(next.id);
+      if (next.before === null) await startAtTop(page);
+      else await page.evaluate(focusById, next.before);
+      known = walk.length;
+      trace.record("went-back", `Focus had passed over ${next.label}, so the walk went on from the control before it.`);
+      return true;
+    };
+
+    // The page may have put focus somewhere itself. What is above that counts too.
+    if (!ctx.blocked) await startAtTop(page);
+    walkingSince = Date.now();
     while (presses < ctx.maxTabSteps) {
       ctx.checkCancelled();
       if (ctx.outOfTime()) break;
       const { leftPage, stop } = await pressKey(page, "Tab");
       if (leftPage) {
         presses += 1;
-        reachedEnd = true;
-        trace.record("reached-end", "Focus moved past the last control and out of the page.");
+        if (await page.evaluate(isInDialog)) endedIn = "dialog";
+        else if (await goBack()) continue;
+        else {
+          reachedEnd = true;
+          trace.record("reached-end", "Focus moved past the last control and out of the page.");
+        }
         break;
       }
       if (stop === null) {
         presses += 1;
         nowhere += 1;
         trace.record("focus-nowhere", "Focus was on no control at all.");
-        if (nowhere >= 2) break;
+        if (nowhere >= 2) {
+          endedBecause = "focus disappeared after that";
+          break;
+        }
         continue;
       }
       const previous = walk.at(-1);
@@ -273,23 +411,46 @@ export const keyboardProbe: AccessibilityProbe = {
         await visit(stop);
         continue;
       }
+      if (seenAt < known) {
+        if (await goBack()) continue;
+        reachedEnd = true;
+        break;
+      }
       const loop = walk.slice(seenAt);
       if (stop.presses === 1) await examineLoop(loop);
       else trace.record("embedded-part-skipped", `Stayed in ${stop.label} for ${plural(staying, "press", "presses")}, so the walk continued after it.`);
       staying = 0;
+      if (loop.some((entry) => entry.inModal)) {
+        endedIn = "dialog"; // Only a script could reach what is behind it.
+        break;
+      }
       const moved = await page.evaluate(focusNextAfter, { after: loop.map((entry) => entry.id), visited: [...visitedAt.keys()] });
+      if (moved === null) {
+        reachedEnd = true;
+        break;
+      }
       await page.waitForTimeout(20);
-      const next = moved ? (await page.evaluate(readFocus)).stop : null;
+      const { stop: next } = await page.evaluate(readFocus);
       if (next === null || visitedAt.has(next.id)) {
-        reachedEnd = next === null;
-        if (next !== null) trace.record("pulled-back", `Focus was pulled back to ${next.label}, so the rest of the page could not be walked.`);
+        endedBecause = next === null ? "focus disappeared after that" : `focus went back to ${next.label}`;
+        trace.record("ended-early", `The walk ended here, because ${endedBecause}.`);
         break;
       }
       await visit(next);
     }
 
-    if (beyondChecks > 0) ctx.limit("focus-not-judged", `Whether keyboard focus can be seen was not checked on ${plural(beyondChecks, "more control")}, because there are so many of them.`);
+    const lastStop = walk.at(-1);
+    if (lastStop !== undefined && endedIn === null && !ctx.blocked && !ctx.outOfTime() && (await page.evaluate(hasBars))) await walkBack(lastStop);
+
+    const missed = await page.evaluate(findMissed, { visited: [...visitedAt.keys()], tried });
+    const total = walk.length + missed.count;
+    if (endedIn === "dialog") ctx.limit("walk-ended-early", "The walk with the Tab key ended in an open dialog, so what is behind it was not tried with the keyboard.");
+    else if (missed.count === 0) reachedEnd = true;
+    else if (reachedEnd) ctx.limit("walk-ended-early", `The walk with the Tab key did not come to ${plural(missed.count, "control")}: ${listOf(missed.labels)}. Try ${missed.count === 1 ? "it" : "them"} yourself.`);
+    else if (!ctx.outOfTime()) ctx.limit("walk-ended-early", `The walk with the Tab key ended after ${walk.length} of about ${plural(total, "control")}, because ${endedBecause}. Try the others yourself.`);
+    if (notLookedAt > 0) ctx.limit("focus-not-judged", `Whether keyboard focus can be seen was not checked on ${plural(notLookedAt, checkedForVisibility > 0 ? "more control" : "control")}, because there was not enough time.`);
     if (moving.length > 0) ctx.limit("focus-not-judged", `Whether keyboard focus can be seen could not be judged on ${plural(moving.length, "control")}, because the page keeps moving there: ${listOf(moving)}. Press Tab and look yourself.`);
+    if (elsewhere.length > 0) ctx.limit("focus-not-judged", `Whether keyboard focus can be seen could not be judged on ${plural(elsewhere.length, "control")}, because only something else on the page changes with it: ${listOf(elsewhere)}. Press Tab and look yourself.`);
 
     if (unseen.length > 0) {
       const names = listOf(unseen.map(({ stop }) => stop.label));
@@ -339,13 +500,36 @@ export const keyboardProbe: AccessibilityProbe = {
       }));
     }
 
-    const total = Math.max(ctx.surface.keyboardOrderSize, walk.length);
+    if (covered.length > 0) {
+      const names = listOf(covered.map(({ stop }) => stop.label));
+      const inTheWay = listOf(covered.map(({ cover }) => cover.called));
+      const key = covered.every(({ isWayBack }) => isWayBack) ? "Shift+Tab" : "Tab";
+      const steps = newTraceRecorder(ctx.pageUrl);
+      steps.record("walked", `Pressed Tab ${plural(presses, "time")}${covered.some(({ isWayBack }) => isWayBack) ? ", then went back with Shift+Tab," : ""} and looked for each control on the screen.`);
+      for (const { stop, cover } of covered.slice(0, 8)) steps.record("focus-covered", `Focus went to ${stop.label}, but ${cover.called} lay over it.`);
+      results.push(buildProbeResult(ctx, {
+        probeId: "keyboard-traversal",
+        status: "failed",
+        title: "Keyboard focus goes behind something else.",
+        humanSummary:
+          `${key} moved to ${names}, but ${inTheWay} lay over ${covered.length === 1 ? "it" : "them"}. ` +
+          "Someone using a keyboard cannot see where they are there.",
+        severity: "serious",
+        evidence: covered.map(({ stop, cover, screenshot, isWayBack }) =>
+          elementEvidence("focus-covered", stop, `${cover.called[0]?.toUpperCase()}${cover.called.slice(1)} lay over ${stop.label}.`, screenshot, { cover, isWayBack })),
+        actionTrace: steps.steps,
+        screenshots: [...new Set(covered.flatMap(({ screenshot }) => (screenshot === null ? [] : [screenshot])))],
+        standardReferences: ["https://www.w3.org/WAI/WCAG22/Understanding/focus-not-obscured-minimum.html"],
+        startedAt,
+      }));
+    }
+
     const reached = reachedEnd
       ? `reached the end of the page after ${plural(walk.length, "control")}`
       : `reached ${walk.length} of about ${plural(total, "control")}`;
     results.push(buildProbeResult(ctx, {
       probeId: "keyboard-traversal",
-      status: walk.length === 0 ? "inconclusive" : "passed",
+      status: reachedEnd && walk.length > 0 ? "passed" : "inconclusive",
       title: `Pressed Tab through the page and ${reached}.`,
       humanSummary:
         `Pressed Tab ${plural(presses, "time")} and ${reached}. ` +

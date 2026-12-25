@@ -1,6 +1,8 @@
 import type { Page } from "playwright";
 import type { ProbeResult } from "@a11yforge/shared";
+import { calledOf, findNewDialog, leaveDialog, openingOf, pressOpener, type DialogFacts, type DialogOpener } from "../dialogs.js";
 import type { ElementFacts } from "../page-tools.js";
+import { checkRules } from "./axe-probe.js";
 import {
   buildProbeResult,
   elementEvidence,
@@ -19,13 +21,6 @@ import {
  * buttons, and buttons whose words suggest a purchase, a message or a deletion,
  * are never pressed.
  */
-
-export interface DialogOpener {
-  selector: string;
-  label: string;
-  /** The markup itself says that this opens a dialog. */
-  announced: boolean;
-}
 
 /** Runs inside the page: buttons that may open a dialog, the likeliest first, and the names of those that are better left alone. */
 export function listDialogOpeners(): { openers: DialogOpener[]; risky: string[] } {
@@ -60,29 +55,6 @@ export function listDialogOpeners(): { openers: DialogOpener[]; risky: string[] 
   return { openers: openers.sort((a, b) => Number(b.announced) - Number(a.announced)), risky };
 }
 
-export interface DialogFacts extends ElementFacts {
-  modal: boolean;
-  /** The name the author gave it, which is all a screen reader announces. */
-  givenName: string;
-  heading: string;
-  stops: number;
-}
-
-/** Runs inside the page: the topmost open dialog that is not in `known`. */
-function findNewDialog(known: number[]): DialogFacts | null {
-  const tools = window.__a11yforge;
-  const dialog = tools.openDialogs().filter((el) => !known.includes(tools.idOf(el))).at(-1);
-  if (dialog === undefined) return null;
-  const heading = dialog.querySelector("h1, h2, h3, h4, h5, h6, [role='heading']");
-  return {
-    ...tools.describe(dialog),
-    modal: tools.isModal(dialog),
-    givenName: tools.explicitNameOf(dialog),
-    heading: heading === null ? "" : tools.textOf(heading),
-    stops: tools.tabStops().filter((el) => tools.contains(dialog, el)).length,
-  };
-}
-
 /** Runs inside the page: is focus in this dialog, and on what. */
 function readPlace(dialogId: number): { place: "inside" | "outside" | "nowhere"; on: ElementFacts | null } {
   const tools = window.__a11yforge;
@@ -92,29 +64,16 @@ function readPlace(dialogId: number): { place: "inside" | "outside" | "nowhere";
   return { place: tools.contains(dialog, active) ? "inside" : "outside", on: tools.describe(active) };
 }
 
-const isOpen = (page: Page, dialogId: number): Promise<boolean> => page.evaluate((id) => {
-  const tools = window.__a11yforge;
-  return tools.openDialogs().some((el) => tools.idOf(el) === id);
-}, dialogId);
-
-async function waitUntilClosed(page: Page, dialogId: number): Promise<boolean> {
-  for (let waited = 0; waited < 700; waited += 100) {
-    if (!(await isOpen(page, dialogId))) return true;
-    await page.waitForTimeout(100);
-  }
-  return false;
-}
-
 const PROBE_ID = "dialog-behavior";
 const DIALOG_GUIDE = "https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/";
 
 /** Presses Tab, then Shift+Tab, all the way round. Returns the way focus got out, if it did. */
-export async function walkDialog(page: Page, dialog: { id: number; stops: number }): Promise<{
+export async function walkDialog(page: Page, dialog: { id: number; stops: number; embedded: boolean }): Promise<{
   inside: ElementFacts[];
   escape: { to: ElementFacts; key: string; presses: number } | null;
 }> {
   const inside: ElementFacts[] = [];
-  const rounds = Math.min(30, dialog.stops + 2);
+  const rounds = dialog.embedded ? 30 : Math.min(30, dialog.stops + 2);
   for (const key of ["Tab", "Shift+Tab"]) {
     for (let presses = 1; presses <= rounds; presses += 1) {
       await page.keyboard.press(key);
@@ -131,41 +90,20 @@ export async function walkDialog(page: Page, dialog: { id: number; stops: number
   return { inside, escape: null };
 }
 
-/** Presses a button with Enter. Null when it takes no focus; `dialog` is null when nothing opened. */
-export async function pressOpener(page: Page, opener: DialogOpener): Promise<{ dialog: DialogFacts | null } | null> {
-  const before = await page.evaluate((selector) => {
-    const tools = window.__a11yforge;
-    const el = tools.find(selector) as HTMLElement | null;
-    el?.focus();
-    return el !== null && tools.activeElement() === el ? tools.openDialogs().map((dialog) => tools.idOf(dialog)) : null;
-  }, opener.selector);
-  if (before === null) return null;
-  await page.keyboard.press("Enter");
-  for (let waited = 0; waited < (opener.announced ? 1500 : 450); waited += 75) {
-    await page.waitForTimeout(75);
-    const dialog = await page.evaluate(findNewDialog, before);
-    if (dialog === null) continue;
-    await page.waitForTimeout(250); // Let an opening animation settle before measuring.
-    return { dialog: (await page.evaluate(findNewDialog, before)) ?? dialog };
-  }
-  return { dialog: null };
-}
-
 export interface DialogCheck {
   results: ProbeResult[];
-  closed: boolean;
-  closedWith: string;
+  /** Null when it stayed open. */
+  closedWith: string | null;
   /** What had focus after it closed. */
   focusAfter: string | null;
 }
 
 export async function checkDialog(ctx: ProbeContext, page: Page, dialog: DialogFacts, opener: DialogOpener | null): Promise<DialogCheck> {
   const startedAt = new Date().toISOString();
-  const title = dialog.givenName || dialog.heading;
-  const called = title === "" ? "the dialog" : `the "${title}" dialog`;
+  const called = calledOf(dialog);
   const results: ProbeResult[] = [];
-  const opening = opener === null ? "The dialog was open when the page loaded." : `Pressed Enter on ${opener.label}, and ${called} opened.`;
-  const context = { dialog: { selector: dialog.selector, name: title, html: dialog.html, around: dialog.around }, opener };
+  const opening = openingOf(dialog, opener);
+  const context = { dialog: { selector: dialog.selector, name: dialog.givenName || dialog.heading, html: dialog.html, around: dialog.around }, opener };
   ctx.say(opening);
   const fail = async (input: {
     kind: string; severity: ProbeResult["severity"]; title: string; summary: string; steps: string[];
@@ -213,35 +151,12 @@ export async function checkDialog(ctx: ProbeContext, page: Page, dialog: DialogF
         path, reference: "https://www.w3.org/WAI/WCAG22/Understanding/focus-order.html",
       });
     } else {
-      walked = `Tab and Shift+Tab stayed on its ${plural(dialog.stops, "control")}. `;
+      walked = `Tab and Shift+Tab stayed ${dialog.embedded ? "inside it" : `on its ${plural(dialog.stops, "control")}`}. `;
     }
   }
 
-  // Leave it the way a keyboard user would.
-  if (await page.evaluate(readPlace, dialog.id).then(({ place }) => place !== "inside")) {
-    await page.evaluate((id) => {
-      const tools = window.__a11yforge;
-      const el = tools.byId(id);
-      if (el !== null) (tools.tabStops().find((stop) => tools.contains(el, stop)) as HTMLElement | undefined)?.focus();
-    }, dialog.id);
-  }
-  await page.keyboard.press("Escape");
-  let closedWith = "Escape";
-  let closed = await waitUntilClosed(page, dialog.id);
-  if (!closed) {
-    const button = await page.evaluate((id) => {
-      const tools = window.__a11yforge;
-      const el = tools.byId(id);
-      const close = el === null ? undefined : tools.tabStops().find((stop) => tools.contains(el, stop) && /^(close|cancel|dismiss|no,? thanks|not now|back|×|✕|x)\b/i.test(tools.nameOf(stop)));
-      (close as HTMLElement | undefined)?.focus();
-      return close === undefined ? null : tools.describe(close).label;
-    }, dialog.id);
-    if (button !== null) {
-      await page.keyboard.press("Enter");
-      closedWith = button;
-      closed = await waitUntilClosed(page, dialog.id);
-    }
-  }
+  const closedWith = await leaveDialog(page, dialog.id, opener === null);
+  const closed = closedWith !== null;
   let focusAfter: string | null = null;
   if (closed && opener !== null) {
     await page.waitForTimeout(100);
@@ -267,11 +182,11 @@ export async function checkDialog(ctx: ProbeContext, page: Page, dialog: DialogF
       probeId: PROBE_ID,
       status: dialog.modal ? "passed" : "observed",
       title: dialog.modal ? `${called[0]?.toUpperCase()}${called.slice(1)} can be used with a keyboard.` : `${called[0]?.toUpperCase()}${called.slice(1)} leaves the page behind it available.`,
-      humanSummary: `${opening} ${walked}${closed ? `${closedWith} closed it${opener === null ? "" : " and focus went back to the page"}.` : "It stayed open when Escape was pressed."}`,
+      humanSummary: `${opening} ${walked}${closed ? `${closedWith[0]?.toUpperCase()}${closedWith.slice(1)} closed it${opener === null ? "" : " and focus went back to the page"}.` : "It stayed open when Escape was pressed."}`,
       startedAt,
     }));
   }
-  return { results, closed, closedWith, focusAfter };
+  return { results, closedWith, focusAfter };
 }
 
 const MAX_DIALOGS = 3;
@@ -292,18 +207,25 @@ export const dialogProbe: AccessibilityProbe = {
     let dialogs = 0;
     let pressed = 0;
 
+    const check = async (dialog: DialogFacts, opener: DialogOpener | null): Promise<boolean> => {
+      dialogs += 1;
+      tested.add(dialog.selector);
+      if (opener !== null || dialog.selector !== ctx.openOnPage) results.push(...(await checkRules({ ...ctx, page }, { dialog, opener })));
+      const { results: found, closedWith } = await checkDialog(ctx, page, dialog, opener);
+      results.push(...found);
+      return closedWith !== null;
+    };
+
     const initial = await page.evaluate(findNewDialog, []);
     if (initial !== null) {
-      dialogs += 1;
-      tested.add(initial.selector);
-      const { results: found, closed } = await checkDialog(ctx, page, initial, null);
-      results.push(...found);
-      if (!closed) page = await ctx.freshPage();
+      const closed = await check(initial, null);
+      if (!closed || ctx.arrival !== null) page = await ctx.freshPage();
     }
 
     const { openers, risky } = await page.evaluate(listDialogOpeners);
+    const queue = openers.slice(0, MAX_OPENERS);
     let tried = 0;
-    for (const opener of openers.slice(0, MAX_OPENERS)) {
+    for (let opener = queue.shift(); opener !== undefined; opener = queue.shift()) {
       ctx.checkCancelled();
       if (dialogs >= MAX_DIALOGS || ctx.outOfTime()) break;
       tried += 1;
@@ -315,13 +237,14 @@ export const dialogProbe: AccessibilityProbe = {
         await page.keyboard.press("Escape"); // Whatever else opened should not stay in the way.
         continue;
       }
-      if (!tested.has(dialog.selector)) {
-        tested.add(dialog.selector);
-        dialogs += 1;
-        const { results: found, closed } = await checkDialog(ctx, page, dialog, opener);
-        results.push(...found);
-        if (closed) continue;
+      const isNew = !tested.has(dialog.selector);
+      const cameByItself = isNew && await ctx.opensByItself(dialog);
+      if (cameByItself) {
+        // It came while the button was pressed, so what the button does is still open.
+        queue.unshift(opener);
+        tried -= 1;
       }
+      if (isNew && (await check(dialog, cameByItself ? null : opener))) continue;
       page = await ctx.freshPage();
     }
 

@@ -10,6 +10,8 @@ import { runExploration, type RunExplorationOptions } from "./orchestrator.js";
 export interface TestPage {
   html: string;
   headers?: Record<string, string>;
+  /** Answers only after this many milliseconds. */
+  delay?: number;
 }
 
 export interface TestSite {
@@ -26,6 +28,12 @@ export function pageOf(body: string, head = ""): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Test page</title>${head}</head><body><main><h1>Test page</h1>${body}</main></body></html>`;
 }
 
+/** A long list of links, and a box that stays in place while they scroll past behind it. */
+export function rowsBehind(box: string, list = "", row = (n: number): string => `<a href="#r${n}">Row ${n}</a>`): string {
+  const rows = Array.from({ length: 30 }, (_, index) => `<p style="height:44px;margin:0">${row(index + 1)}</p>`).join("");
+  return pageOf(`<div style="${list}">${rows}</div><div style="position:fixed;background:#fff;${box}">Free delivery until Sunday</div>`);
+}
+
 export async function openTestSite(pages: Record<string, string | TestPage>): Promise<TestSite> {
   const requests: string[] = [];
   const server = createServer((request: IncomingMessage, response) => {
@@ -37,9 +45,11 @@ export async function openTestSite(pages: Record<string, string | TestPage>): Pr
       response.end(pageOf("<p>Nothing here.</p>"));
       return;
     }
-    const { html, headers } = typeof page === "string" ? { html: page, headers: {} } : page;
-    response.writeHead(200, { "content-type": "text/html; charset=utf-8", ...headers });
-    response.end(html);
+    const { html, headers, delay = 0 } = typeof page === "string" ? { html: page } : page;
+    setTimeout(() => {
+      response.writeHead(200, { "content-type": "text/html; charset=utf-8", ...headers });
+      response.end(html);
+    }, delay);
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();

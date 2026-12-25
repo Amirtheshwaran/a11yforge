@@ -6,6 +6,7 @@ import {
   type ProbeResult,
   type ProbeStatus,
 } from "@a11yforge/shared";
+import type { DialogFacts } from "../dialogs.js";
 import type { ElementFacts } from "../page-tools.js";
 
 /**
@@ -27,10 +28,20 @@ export interface ProbeContext {
   captureScreenshot: () => Promise<string | null>;
   /** Writes down what could not be checked, for "What this cannot tell you". */
   limit: (code: string, message: string) => void;
-  /** Replaces the practice tab with a fresh one, after a check changed too much. */
-  freshPage: () => Promise<Page>;
+  /** Replaces the practice tab with a fresh one, after a check changed too much. A first visit finds the site as someone who was never there. */
+  freshPage: (firstVisit?: boolean) => Promise<Page>;
+  /** The dialog that covered the page when it opened, and was closed. */
+  arrival: DialogFacts | null;
+  /** That dialog could not be closed, so much of the page is out of reach. */
+  blocked: boolean;
+  /** The dialog that is open on the page itself while its rules are checked. */
+  openOnPage: string | null;
+  /** Whether a dialog also opened in the tab where nothing is ever pressed. */
+  opensByItself: (dialog: DialogFacts) => Promise<boolean>;
   /** Throws when the run was cancelled, so probes stop promptly. */
   checkCancelled: () => void;
+  /** Milliseconds that the checks of this page still have. */
+  timeLeft: () => number;
   outOfTime: () => boolean;
 }
 
@@ -99,11 +110,10 @@ export function elementEvidence(
   return { kind, summary, data: { selector, role, name, boxLabel: label, html, around, box, screenshot, ...extra } };
 }
 
-/** "a", "a and b", "a, b and 3 more". */
+/** "a", "a and b", "a, b and 3 more". Things that are called the same are named once. */
 export function listOf(items: string[], shown = 3): string {
-  const unique = [...new Set(items)];
-  const head = unique.slice(0, shown);
-  const rest = unique.length - head.length;
+  const head = [...new Set(items)].slice(0, shown);
+  const rest = items.filter((item) => !head.includes(item)).length;
   if (rest > 0) return `${head.join(", ")} and ${rest} more`;
   return head.length <= 1 ? head.join("") : `${head.slice(0, -1).join(", ")} and ${head.at(-1)}`;
 }

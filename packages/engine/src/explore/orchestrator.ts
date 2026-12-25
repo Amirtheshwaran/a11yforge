@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Browser, Page } from "playwright";
+import type { Browser, BrowserContext, Page } from "playwright";
 import {
   ExplorationPolicySchema,
   ExplorationRunSchema,
@@ -24,16 +24,17 @@ import {
   waitForStablePage,
 } from "./surface.js";
 import { affectedBy, projectFindings, type FixesByResult } from "./findings.js";
-import { fixBehavior } from "./fixes/behavior-fixes.js";
-import { fixRules } from "./fixes/rule-fixes.js";
+import { fixBehavior, fixRulesInDialog } from "./fixes/behavior-fixes.js";
+import { fixRules, type RuleFixes } from "./fixes/rule-fixes.js";
 import { axeProbe } from "./probes/axe-probe.js";
 import { keyboardProbe } from "./probes/keyboard-probe.js";
 import { dialogProbe } from "./probes/dialog-probe.js";
 import { reachProbe } from "./probes/reach-probe.js";
 import { tabsProbe } from "./probes/tabs-probe.js";
 import { disclosureProbe } from "./probes/disclosure-probe.js";
-import { listOf, plural, type AccessibilityProbe, type ProbeContext } from "./probes/types.js";
+import { buildProbeResult, listOf, plural, type AccessibilityProbe, type ProbeContext } from "./probes/types.js";
 import { installPageTools } from "./page-tools.js";
+import { calledOf, clearTheWay, findNewDialog, waitForArrival, waitForDialog, type DialogFacts } from "./dialogs.js";
 import { openPracticeTab } from "./practice-tab.js";
 import { whyUnavailable } from "./unavailable.js";
 
@@ -83,6 +84,9 @@ function stageState(
       | "skipped",
   }));
 }
+
+/** How much of the time for a page its checks may take. The rest is for trying fixes. */
+const SHARE_OF_CHECKS = 0.65;
 
 /** Counts visible password fields — a generic authentication signal. */
 function snapshotPasswordFieldCount(): number {
@@ -186,25 +190,31 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
   try {
     emit("opening", "running", `Opening ${validated.hostname} in a real browser.`);
     // Pages that glide to where they scroll would still be moving when a check looks at them.
-    browser = await openBrowser({ args: ["--disable-smooth-scrolling"] });
-    // A service worker could fetch addresses the guard below never sees.
-    const context = await browser.newContext({ serviceWorkers: "block", acceptDownloads: false });
-    await context.addInitScript(installPageTools);
-    // Proactive SSRF guard: unsafe navigation targets never fetch.
-    // Non-http(s) subresources (data:, blob:) are page-local and allowed;
-    // every http(s) request is revalidated against the target policy.
-    await context.route("**/*", async (route) => {
-      const url = route.request().url();
-      if (!url.startsWith("http:") && !url.startsWith("https:")) {
-        await route.continue().catch(() => undefined);
-        return;
-      }
-      if (await guard.checkUrl(url)) {
-        await route.continue().catch(() => undefined);
-      } else {
-        await route.abort().catch(() => undefined);
-      }
-    });
+    const chromium = await openBrowser({ args: ["--disable-smooth-scrolling"] });
+    browser = chromium;
+    /** The browser as someone has it who was never on this site. */
+    const openContext = async (): Promise<BrowserContext> => {
+      // A service worker could fetch addresses the guard below never sees.
+      const context = await chromium.newContext({ serviceWorkers: "block", acceptDownloads: false });
+      await context.addInitScript(installPageTools);
+      // Proactive SSRF guard: unsafe navigation targets never fetch.
+      // Non-http(s) subresources (data:, blob:) are page-local and allowed;
+      // every http(s) request is revalidated against the target policy.
+      await context.route("**/*", async (route) => {
+        const url = route.request().url();
+        if (!url.startsWith("http:") && !url.startsWith("https:")) {
+          await route.continue().catch(() => undefined);
+          return;
+        }
+        if (await guard.checkUrl(url)) {
+          await route.continue().catch(() => undefined);
+        } else {
+          await route.abort().catch(() => undefined);
+        }
+      });
+      return context;
+    };
+    const context = await openContext();
     const page = await context.newPage();
 
     let capturing = 0;
@@ -259,6 +269,8 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
       };
     };
 
+    /** Dialogs that covered a page and were checked. Many sites show the same one everywhere. */
+    const metDialogs = new Set<string>();
     const queue: string[] = [validated.normalizedUrl];
     const seen = new Set<string>([validated.normalizedUrl]);
 
@@ -319,8 +331,8 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
       if (responseStatus !== null && responseStatus >= 400) {
         // Preserve what the server actually displayed, without testing its error page.
         await capturePage(finalUrl);
-        const message = whyUnavailable(responseStatus, finalUrl);
-        limitations.push({ code: "page-unavailable", message, pageUrl: finalUrl });
+        const message = whyUnavailable(responseStatus, pageUrl);
+        limitations.push({ code: "page-unavailable", message, pageUrl });
         emit("exploring", "failed", message);
         continue;
       }
@@ -348,7 +360,44 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
         break;
       }
 
-      const surface = await collectPageSurface(page, pageUrl, finalUrl);
+      // Questions about cookies and the like often come a moment after the page.
+      const arrived = await waitForArrival(page, 3000).catch(() => null);
+      let comesAgain = arrived !== null;
+      const openTab = async (firstVisit = false): Promise<Page> => {
+        const tab = await openPracticeTab(firstVisit ? await openContext() : context, finalUrl, policy.navigationTimeoutMs);
+        if (arrived === null || !(firstVisit || comesAgain)) return tab;
+        const cameAgain = await waitForDialog(tab, arrived.selector, 4000) !== null;
+        if (!firstVisit) comesAgain = cameAgain; // Many sites ask only once.
+        return tab;
+      };
+
+      // A dialog in the way is closed as a visitor would, but in a tab that cannot send anything.
+      let view = page;
+      let arrival: DialogFacts | null = null;
+      const covering = arrived?.modal === true ? arrived : null;
+      const isNewDialog = covering !== null && !metDialogs.has(`${covering.selector} ${covering.givenName}`);
+      if (covering !== null) {
+        const called = calledOf(covering, "a dialog");
+        const tab = await openTab().catch(() => null);
+        const { clear, closedWith } = tab === null ? { clear: false, closedWith: null } : await clearTheWay(tab).catch(() => ({ clear: false, closedWith: null }));
+        if (tab !== null && clear) {
+          await tab.unrouteAll({ behavior: "ignoreErrors" });
+          view = tab;
+          arrival = covering;
+          const title = closedWith === null ? `Checked the page behind ${called}.` : `Closed ${called} with ${closedWith} and checked the page behind it.`;
+          probeResults.push(buildProbeResult({ targetId: target.targetId, pageUrl: finalUrl }, {
+            probeId: "dialog-on-arrival", status: "passed", title, humanSummary: title, startedAt: new Date().toISOString(),
+          }));
+          emit("exploring", "running", closedWith === null ? `Going on behind ${called}.` : `Closed ${called} with ${closedWith}, to get to the page behind it.`, { screenshot: await captureScreenshot(view) });
+        } else {
+          await tab?.close().catch(() => undefined);
+          limitations.push({ code: "dialog-in-the-way", message: `The page opened with ${called}, which could not be closed. What is behind it was only checked in part.`, pageUrl: finalUrl });
+        }
+        metDialogs.add(`${covering.selector} ${covering.givenName}`);
+      }
+
+      const surface = await collectPageSurface(view, pageUrl, finalUrl);
+      if (arrival !== null) surface.dialogCount += 1;
       pagesVisited.push(finalUrl);
       surfaces.push(surface);
       emit("exploring", "passed", `The page has ${plural(surface.keyboardOrderSize, "stop")} for the Tab key and ${plural(surface.buttonCount, "button")}.`);
@@ -363,27 +412,45 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
         }
       }
 
+      // Every page gets its share of the time that is left. What it does not need goes to the next ones.
+      const [now, pagesLeft] = [Date.now(), 1 + Math.min(queue.length, policy.maxPages - pagesVisited.length)];
+      const timeHere = Math.max(0, deadline - now) / pagesLeft;
+      const timeForChecks = (): number => now + timeHere * SHARE_OF_CHECKS - Date.now();
+      const checksAreOver = (): boolean => timeForChecks() <= 0;
+      const pageIsOver = (): boolean => Date.now() >= now + timeHere;
+
       // Probes run against live state, most observational first.
       reservedCaptures = Math.min(queue.length, Math.max(0, policy.maxPages - pagesVisited.length));
       let practiceTab: Page | null = null;
       const closePracticeTab = async (): Promise<void> => {
+        const own = practiceTab?.context();
         await practiceTab?.close().catch(() => undefined);
+        if (own !== context) await own?.close().catch(() => undefined);
         practiceTab = null;
       };
       const probeCtx: Omit<ProbeContext, "say" | "captureScreenshot"> = {
         targetId: target.targetId,
-        page,
+        page: view,
         pageUrl: finalUrl,
         surface,
+        arrival,
+        blocked: covering !== null && arrival === null,
+        openOnPage: arrival === null ? arrived?.selector ?? null : null,
+        opensByItself: async ({ selector, givenName }) => {
+          const open = await view.evaluate(findNewDialog, []).catch(() => null);
+          return open !== null && (open.selector === selector || (givenName !== "" && open.givenName === givenName));
+        },
         maxTabSteps: policy.maxTabStepsPerPage,
         limit: (code, message) => { limitations.push({ code, message, pageUrl: finalUrl }); },
-        freshPage: async () => {
+        freshPage: async (firstVisit = false) => {
           await closePracticeTab();
-          practiceTab = await openPracticeTab(context, finalUrl, policy.navigationTimeoutMs);
+          practiceTab = await openTab(firstVisit);
+          if (!firstVisit && arrival !== null) await clearTheWay(practiceTab);
           return practiceTab;
         },
         checkCancelled,
-        outOfTime,
+        timeLeft: timeForChecks,
+        outOfTime: checksAreOver,
       };
       const probesHere = ALL_PROBES.filter((probe) => probe.applicable(surface));
       const finished = new Set<AccessibilityProbe>();
@@ -394,16 +461,16 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
         const results: ProbeResult[] = [];
         for (const probe of probes) {
           checkCancelled();
-          if (outOfTime()) {
+          if (checksAreOver()) {
             if (probe === axeProbe) endRules();
             continue;
           }
           const stage = probe === axeProbe ? "scanning" : "interacting";
           const { say, shoot } = follow(stage, probe.doing);
           try {
-            const own = probe.pressesControls ? await probeCtx.freshPage() : page;
-            results.push(...(await probe.execute({ ...probeCtx, page: own, say, captureScreenshot: () => shoot(probe.pressesControls ? practiceTab ?? own : page) })));
-            if (!outOfTime()) finished.add(probe);
+            const own = probe.pressesControls ? await probeCtx.freshPage(probe === dialogProbe && isNewDialog) : view;
+            results.push(...(await probe.execute({ ...probeCtx, page: own, say, captureScreenshot: () => shoot(probe.pressesControls ? practiceTab ?? own : view) })));
+            if (!checksAreOver()) finished.add(probe);
           } catch (error) {
             if (error instanceof ExplorationCancelledError) throw error;
             brokeOff.add(probe);
@@ -427,17 +494,17 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
       const failed = found.filter((result) => result.status === "failed");
 
       // Try a fix for everything that failed, and keep the ones that work.
-      const rules = failed.find((result) => result.probeId === "page-axe-scan");
-      const behaviors = failed.filter((result) => result !== rules);
+      const isInDialog = ({ evidence }: ProbeResult): boolean => evidence[0]?.data["dialog"] !== undefined;
+      const [byRules, behaviors] = [failed.filter(({ probeId }) => probeId === axeProbe.id), failed.filter(({ probeId }) => probeId !== axeProbe.id)];
       const total = { before: behaviors.reduce((sum, result) => sum + affectedBy(result), 0), after: 0 };
       total.after = total.before;
       const unfinished: string[] = [];
-      if (failed.length > 0 && !outOfTime()) {
+      if (failed.length > 0 && !pageIsOver()) {
         const { say, shoot } = follow("fixing", "Trying fixes in the browser and checking again.");
-        const fixAutomated = async (): Promise<void> => {
-          if (rules === undefined) return;
+        const fixAutomated = async (rules: ProbeResult, tryFixes: () => Promise<RuleFixes | null>): Promise<void> => {
           try {
-            const result = await fixRules({ page, say, saveImages, checkCancelled, outOfTime });
+            const result = await tryFixes();
+            if (result === null) throw new Error("the dialog did not open again");
             fixes.set(rules, result.fixes);
             total.before += result.before;
             total.after += result.after;
@@ -448,9 +515,14 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
             total.after += rules.evidence.length;
           }
         };
-        const fixBehaviors = async (): Promise<void> => {
+        const fixOnPage = async (): Promise<void> => {
+          for (const rules of byRules.filter((result) => !isInDialog(result))) await fixAutomated(rules, () => fixRules({ page: view, say, saveImages, checkCancelled, outOfTime: pageIsOver }));
+        };
+        const fixInPractice = async (): Promise<void> => {
+          const practiceCtx = { ...probeCtx, outOfTime: pageIsOver, say, saveImages, captureScreenshot: () => shoot(practiceTab ?? view) };
           try {
-            const result = await fixBehavior({ ...probeCtx, say, saveImages, captureScreenshot: () => shoot(practiceTab ?? page) }, behaviors);
+            for (const rules of byRules.filter(isInDialog)) await fixAutomated(rules, () => fixRulesInDialog(practiceCtx, rules));
+            const result = await fixBehavior(practiceCtx, behaviors);
             for (const [source, fix] of result.fixes) {
               fixes.set(source, new Map([[source.evidence[0]?.kind ?? "", fix]]));
               total.after -= fix.fixed;
@@ -460,20 +532,21 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
             await closePracticeTab();
           }
         };
-        await Promise.all([fixAutomated(), fixBehaviors()]);
+        await Promise.all([fixOnPage(), fixInPractice()]);
         if (unfinished.length > 0) {
           limitations.push({ code: "fix-error", message: "Not every fix could be tried out, so some problems are listed without one.", pageUrl: finalUrl });
           for (const reason of unfinished) options.onProblem?.(new Error(`A fix for ${finalUrl} could not be tried: ${reason}`));
         }
       }
       if (failed.length > 0) {
-        if (outOfTime()) cutShort.push("the fixes");
-        endStage("fixing", !outOfTime() && unfinished.length === 0, "Finished trying fixes.", "Not every fix could be tried on this page.");
+        if (pageIsOver()) cutShort.push("the fixes");
+        endStage("fixing", !pageIsOver() && unfinished.length === 0, "Finished trying fixes.", "Not every fix could be tried on this page.");
       }
       if (cutShort.length > 0) {
-        limitations.push({ code: "time-budget-exceeded", message: `The time ran out after ${seconds} seconds, so this may be incomplete: ${listOf(cutShort, cutShort.length)}.`, pageUrl: finalUrl });
+        limitations.push({ code: "time-budget-exceeded", message: `There was not enough time to finish this page, so this may be incomplete: ${listOf(cutShort, cutShort.length)}.`, pageUrl: finalUrl });
       }
       pageFixes.push({ pageUrl: finalUrl, ...total });
+      if (view !== page) await view.close().catch(() => undefined);
 
       for (const stage of ["exploring", "scanning", "interacting", "fixing"] as const) if (!doneStages.includes(stage)) doneStages.push(stage);
     }

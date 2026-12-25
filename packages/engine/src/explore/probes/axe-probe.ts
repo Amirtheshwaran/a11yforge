@@ -2,12 +2,13 @@ import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import type { Page } from "playwright";
 import type { AxeResults } from "axe-core";
-import { wordsForRule } from "@a11yforge/shared";
+import { wordsForRule, type ProbeResult } from "@a11yforge/shared";
 import { normalizeAxeResults } from "../../scanner/normalize.js";
+import { calledOf, openingOf, type DialogFacts, type DialogOpener } from "../dialogs.js";
 import type { ElementFacts } from "../page-tools.js";
 import { buildProbeResult, listOf, newTraceRecorder, plural, type AccessibilityProbe, type ProbeContext } from "./types.js";
 
-/** Runs the local axe-core rules on every visited page. Findings are reported as the browser measured them. */
+/** Runs the local axe-core rules on every visited page, and in every dialog that opens. Findings are reported as the browser measured them. */
 
 let axeSource: Promise<string> | null = null;
 
@@ -102,112 +103,124 @@ function bringIntoView(id: number): boolean {
 /** Extra captures for problems further down the page, so one probe cannot use up every screenshot. */
 const MAX_SCROLLED_SHOTS = 4;
 
+/** Checks the page, or only an open dialog on it. */
+export async function checkRules(ctx: ProbeContext, within: { dialog: DialogFacts; opener: DialogOpener | null } | null = null): Promise<ProbeResult[]> {
+  const startedAt = new Date().toISOString();
+  const { page } = ctx;
+  const trace = newTraceRecorder(ctx.pageUrl);
+  const where = within !== null ? `in ${calledOf(within.dialog, "a dialog")}` : ctx.blocked ? "in the part of the page that they could check" : "on this page";
+  const inDialog = within === null ? {} : { dialog: { selector: within.dialog.selector }, opener: within.opener, opening: openingOf(within.dialog, within.opener) };
+  trace.record("axe-scan-started", "Running automated accessibility checks in the page.");
+  await loadAxe(page);
+  const { axeResults, undecided } = await page.evaluate(async ({ timeout, skipped, dialogId, unwanted }) => {
+    const { find, isFalseAlarm, byId } = window.__a11yforge;
+    const results = await (window as unknown as AxeWindow).axe.run(dialogId === null ? document : byId(dialogId) ?? document, { timeout, frameWaitTime: 5000 });
+    type Rule = AxeResults["violations"][number];
+    const elementOf = ({ target }: Rule["nodes"][number]): Element | null => find(target.flat().map(String).join(" >>> "));
+    const real = (rule: Rule): Rule => ({ ...rule, nodes: rule.nodes.filter((node) => {
+      const el = elementOf(node);
+      return el === null || !isFalseAlarm(rule.id, el);
+    }) });
+    const open = results.incomplete.map(real).map(({ id, help, nodes }) => {
+      const worthALook = nodes.filter(({ any }) => !any.some(({ data }) => skipped.includes((data as { messageKey?: string } | null)?.messageKey ?? "")));
+      const texts = worthALook.map((node) => (elementOf(node)?.textContent ?? "").replace(/\s+/g, " ").trim()).filter((text) => text !== "");
+      return { rule: id, help, count: worthALook.length, texts: [...new Set(texts)].slice(0, 3).map((text) => (text.length > 40 ? `${text.slice(0, 39).trimEnd()}…` : text)) };
+    });
+    return {
+      axeResults: { ...results, violations: results.violations.filter(({ id }) => !unwanted.includes(id)).map(real).filter(({ nodes }) => nodes.length > 0) },
+      undecided: open.filter(({ count }) => count > 0),
+    };
+  }, {
+    timeout: 30_000, skipped: NOT_WORTH_A_LOOK, dialogId: within?.dialog.id ?? null,
+    // The check of dialogs reports a missing name itself when it opened the dialog.
+    unwanted: within !== null && within.opener !== null ? ["aria-dialog-name"] : [],
+  });
+  for (const each of undecided) {
+    const words = wordsForUndecided(each);
+    ctx.limit(`undecided-${each.rule}`, within === null ? words : `In ${calledOf(within.dialog, "a dialog")}: ${words.charAt(0).toLowerCase()}${words.slice(1)}`);
+  }
+  trace.record("axe-scan-finished", `${axeResults.violations.length} rules reported a problem.`);
+  const scan = normalizeAxeResults({
+    axeResults, pageUrl: ctx.pageUrl, scanId: `${ctx.targetId}-axe`, startedAt, completedAt: new Date().toISOString(),
+  });
+
+  const selectors = [...new Set(scan.findings.map((finding) => finding.selector))];
+  const { name: screenshot, facts } = await photograph(ctx, selectors);
+  const screenshots = screenshot === null ? [] : [screenshot];
+  if (scan.findings.length === 0) {
+    return [buildProbeResult(ctx, {
+      probeId: "page-axe-scan",
+      status: "passed",
+      title: `The automated rules found no problems ${where}.`,
+      humanSummary: "No automated rule reported a problem. Rules like these catch common problems only, so this does not mean the page works for everyone.",
+      actionTrace: trace.steps,
+      screenshots,
+      startedAt,
+    })];
+  }
+
+  const factsOf = new Map(selectors.map((selector, index) => [selector, facts[index] ?? null]));
+  const shotOf = new Map<string, string>();
+  // What the first picture does not show cannot be pointed at there: scroll to
+  // it, take another one, and measure everything on it again.
+  const fits = (box: Box): boolean => box !== null && box.y >= 0 && box.x >= 0
+    && box.y + box.height <= box.viewportHeight && box.x + box.width <= box.viewportWidth;
+  let extra = 0;
+  try {
+    for (const selector of selectors.slice(0, 50)) {
+      ctx.checkCancelled();
+      const known = factsOf.get(selector) ?? null;
+      if (known === null || fits(known.box) || shotOf.has(selector)) continue;
+      if (extra >= MAX_SCROLLED_SHOTS) break;
+      if (!await page.evaluate(bringIntoView, known.id)) continue;
+      const { name, facts: measured } = await photograph(ctx, selectors);
+      if (name === null) break;
+      extra += 1;
+      screenshots.push(name);
+      for (const [index, other] of selectors.entries()) {
+        const now = measured[index] ?? null;
+        if (now === null || shotOf.has(other) || fits(factsOf.get(other)?.box ?? null) || !fits(now.box)) continue;
+        factsOf.set(other, now);
+        shotOf.set(other, name);
+      }
+    }
+  } finally {
+    await page.evaluate(() => window.__a11yforge.scrollBack());
+  }
+
+  const rules = new Set(scan.findings.map((finding) => finding.ruleId));
+  const worst = Math.max(...scan.findings.map((finding) => SEVERITIES.indexOf(finding.impact ?? "minor")));
+  return [buildProbeResult(ctx, {
+    probeId: "page-axe-scan",
+    status: "failed",
+    title: `Automated checks found ${plural(scan.findings.length, "problem")} ${where}.`,
+    humanSummary: `${plural(rules.size, "automated rule")} reported problems on ${plural(scan.findings.length, "element")}. Each is listed with the elements it affects.`,
+    severity: SEVERITIES[Math.max(0, worst)] ?? "minor",
+    evidence: scan.findings.map((finding) => {
+      const element = factsOf.get(finding.selector) ?? null;
+      return {
+        kind: "axe-violation",
+        summary: `${finding.help} — ${finding.selector || "page"}`,
+        data: {
+          ruleId: finding.ruleId, impact: finding.impact, tags: finding.tags, help: finding.help, helpUrl: finding.helpUrl,
+          selector: finding.selector, html: element?.html ?? finding.html, around: element?.around ?? null, failureSummary: finding.failureSummary,
+          box: element?.box ?? null, boxLabel: element?.label ?? "",
+          screenshot: shotOf.get(finding.selector) ?? screenshot,
+          ...inDialog,
+        },
+      };
+    }),
+    actionTrace: trace.steps,
+    screenshots,
+    startedAt,
+  })];
+}
+
 export const axeProbe: AccessibilityProbe = {
   id: "page-axe-scan",
   name: "the automated rules",
   doing: "Checking the page against the automated accessibility rules.",
   pressesControls: false,
   applicable: () => true,
-
-  execute: async (ctx: ProbeContext) => {
-    const startedAt = new Date().toISOString();
-    const { page } = ctx;
-    const trace = newTraceRecorder(ctx.pageUrl);
-    trace.record("axe-scan-started", "Running automated accessibility checks in the page.");
-    await loadAxe(page);
-    const { axeResults, undecided } = await page.evaluate(async ({ timeout, skipped }) => {
-      const results = await (window as unknown as AxeWindow).axe.run(document, { timeout, frameWaitTime: 5000 });
-      const { find, isFalseAlarm } = window.__a11yforge;
-      type Rule = AxeResults["violations"][number];
-      const elementOf = ({ target }: Rule["nodes"][number]): Element | null => find(target.flat().map(String).join(" >>> "));
-      const real = (rule: Rule): Rule => ({ ...rule, nodes: rule.nodes.filter((node) => {
-        const el = elementOf(node);
-        return el === null || !isFalseAlarm(rule.id, el);
-      }) });
-      const open = results.incomplete.map(real).map(({ id, help, nodes }) => {
-        const worthALook = nodes.filter(({ any }) => !any.some(({ data }) => skipped.includes((data as { messageKey?: string } | null)?.messageKey ?? "")));
-        const texts = worthALook.map((node) => (elementOf(node)?.textContent ?? "").replace(/\s+/g, " ").trim()).filter((text) => text !== "");
-        return { rule: id, help, count: worthALook.length, texts: [...new Set(texts)].slice(0, 3).map((text) => (text.length > 40 ? `${text.slice(0, 39).trimEnd()}…` : text)) };
-      });
-      return {
-        axeResults: { ...results, violations: results.violations.map(real).filter(({ nodes }) => nodes.length > 0) },
-        undecided: open.filter(({ count }) => count > 0),
-      };
-    }, { timeout: 30_000, skipped: NOT_WORTH_A_LOOK });
-    for (const each of undecided) ctx.limit(`undecided-${each.rule}`, wordsForUndecided(each));
-    trace.record("axe-scan-finished", `${axeResults.violations.length} rules reported a problem.`);
-    const scan = normalizeAxeResults({
-      axeResults, pageUrl: ctx.pageUrl, scanId: `${ctx.targetId}-axe`, startedAt, completedAt: new Date().toISOString(),
-    });
-
-    const selectors = [...new Set(scan.findings.map((finding) => finding.selector))];
-    const { name: screenshot, facts } = await photograph(ctx, selectors);
-    const screenshots = screenshot === null ? [] : [screenshot];
-    if (scan.findings.length === 0) {
-      return [buildProbeResult(ctx, {
-        probeId: "page-axe-scan",
-        status: "passed",
-        title: "The automated rules found no problems on this page.",
-        humanSummary: "No automated rule reported a problem. Rules like these catch common problems only, so this does not mean the page works for everyone.",
-        actionTrace: trace.steps,
-        screenshots,
-        startedAt,
-      })];
-    }
-
-    const factsOf = new Map(selectors.map((selector, index) => [selector, facts[index] ?? null]));
-    const shotOf = new Map<string, string>();
-    // What the first picture does not show cannot be pointed at there: scroll to
-    // it, take another one, and measure everything on it again.
-    const fits = (box: Box): boolean => box !== null && box.y >= 0 && box.x >= 0
-      && box.y + box.height <= box.viewportHeight && box.x + box.width <= box.viewportWidth;
-    let extra = 0;
-    try {
-      for (const selector of selectors.slice(0, 50)) {
-        ctx.checkCancelled();
-        const known = factsOf.get(selector) ?? null;
-        if (known === null || fits(known.box) || shotOf.has(selector)) continue;
-        if (extra >= MAX_SCROLLED_SHOTS) break;
-        if (!await page.evaluate(bringIntoView, known.id)) continue;
-        const { name, facts: measured } = await photograph(ctx, selectors);
-        if (name === null) break;
-        extra += 1;
-        screenshots.push(name);
-        for (const [index, other] of selectors.entries()) {
-          const now = measured[index] ?? null;
-          if (now === null || shotOf.has(other) || fits(factsOf.get(other)?.box ?? null) || !fits(now.box)) continue;
-          factsOf.set(other, now);
-          shotOf.set(other, name);
-        }
-      }
-    } finally {
-      await page.evaluate(() => window.__a11yforge.scrollBack());
-    }
-
-    const rules = new Set(scan.findings.map((finding) => finding.ruleId));
-    const worst = Math.max(...scan.findings.map((finding) => SEVERITIES.indexOf(finding.impact ?? "minor")));
-    return [buildProbeResult(ctx, {
-      probeId: "page-axe-scan",
-      status: "failed",
-      title: `Automated checks found ${plural(scan.findings.length, "problem")} on this page.`,
-      humanSummary: `${plural(rules.size, "automated rule")} reported problems on ${plural(scan.findings.length, "element")}. Each is listed with the elements it affects.`,
-      severity: SEVERITIES[Math.max(0, worst)] ?? "minor",
-      evidence: scan.findings.map((finding) => {
-        const element = factsOf.get(finding.selector) ?? null;
-        return {
-          kind: "axe-violation",
-          summary: `${finding.help} — ${finding.selector || "page"}`,
-          data: {
-            ruleId: finding.ruleId, impact: finding.impact, tags: finding.tags, help: finding.help, helpUrl: finding.helpUrl,
-            selector: finding.selector, html: element?.html ?? finding.html, around: element?.around ?? null, failureSummary: finding.failureSummary,
-            box: element?.box ?? null, boxLabel: element?.label ?? "",
-            screenshot: shotOf.get(finding.selector) ?? screenshot,
-          },
-        };
-      }),
-      actionTrace: trace.steps,
-      screenshots,
-      startedAt,
-    })];
-  },
+  execute: (ctx) => checkRules(ctx),
 };

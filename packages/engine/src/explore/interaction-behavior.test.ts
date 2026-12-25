@@ -1,6 +1,6 @@
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { findingFor, openTestSite, pageOf, problemsOf, type TestSite } from "./test-support.js";
+import { findingFor, openTestSite, pageOf, problemsOf, rowsBehind, type TestSite } from "./test-support.js";
 
 /** What the scanner learns by using a page: opening things, and looking at focus. */
 
@@ -21,6 +21,14 @@ const PAGES = {
   "/slow-and-far-focus": pageOf(`<a href="#a" id="slow">Slow</a> <a href="#b" id="remote">Remote</a><p id="status" style="margin-top:400px">Status</p>
     <script>const paint = (color) => () => setTimeout(() => { slow.style.background = color; }, 60); slow.onfocus = paint("#fd0"); slow.onblur = paint("");</script>`,
     "<style>a:focus { outline: none } #remote:focus ~ #status { background: #fd0 }</style>"),
+  "/sticky-bar": rowsBehind("left:0;right:0;bottom:0;height:130px"),
+  "/see-through-bar": rowsBehind("left:0;right:0;bottom:0;height:130px;background:rgb(255 255 255 / 40%)"),
+  "/bar-on-top": rowsBehind("left:0;right:0;top:0;height:130px", "padding-top:130px"),
+  "/thin-bar": rowsBehind("left:0;right:0;bottom:0;height:8px"),
+  "/fields-behind-bar": rowsBehind("left:0;right:0;bottom:0;height:130px", "", (n) => `<label>Row ${n} <input></label>`),
+  "/drawn-checkbox": pageOf(`<label style="position:relative;display:block;padding-left:40px">
+      <input type="checkbox" style="position:absolute;left:0;top:0;width:24px;height:24px;margin:0"><span class="box"></span>Agree</label>`,
+    "<style>.box { position: absolute; left: 0; top: 0; width: 24px; height: 24px; background: #fff; border: 1px solid #000; } input:focus + .box { outline: 3px solid #000; }</style>"),
   "/carousel": pageOf(`<p><a href="#before">Before</a></p>
     <div style="position:relative;width:300px;height:60px;overflow:hidden"><ul style="position:absolute;top:-120px;margin:0;padding:0;list-style:none">
       ${[1, 2, 3, 4, 5].map((n) => `<li style="height:60px"><a href="/deal-${n}">Slide ${n}</a></li>`).join("")}</ul></div>
@@ -82,7 +90,18 @@ const many = (count: number, make: (number: number) => string): string => Array.
 Object.assign(PAGES, {
   "/left-closed": pageOf(`<button type="button" aria-expanded="false">Menu</button>
     <button type="button" aria-expanded="false" aria-controls="q">Sleepy</button><div id="q" hidden>Text</div>`),
-  "/many-links": pageOf(many(43, (n) => `<a href="#p${n}">Link ${n}</a> `), "<style>a:focus { outline: none; color: #c00; }</style>"),
+  "/many-links": pageOf(many(103, (n) => `<a href="#p${n}">Link ${n}</a> `), "<style>a:focus { outline: none; color: #c00; }</style>"),
+  "/long": pageOf(many(100, (n) => `<a href="#p${n}">Link ${n}</a> `)),
+  "/grabs-focus": pageOf(`${many(8, (n) => `<a href="#p${n}">Link ${n}</a> `)}<button type="button" id="ok">Fine</button>
+    <script>let presses = 0; onkeydown = ({ key }) => { presses += key === "Tab"; if (presses === 3) setTimeout(() => ok.focus()); };</script>`),
+  "/skips-twice": pageOf(`${many(9, (n) => `<a href="#p${n}" id="l${n}">Link ${n}</a> `)}<script>l3.onfocus = () => l5.focus(); l7.onfocus = () => l8.focus();</script>`),
+  "/pulls-focus-back": pageOf(`<a href="#a">Before</a> <a href="#b" id="offer">Offer</a> <a href="#c" id="next">After</a> <a href="#d">Last</a>
+    <script>next.onfocus = () => offer.focus();</script>`),
+  "/starts-below": pageOf(`${many(4, (n) => `<a href="#p${n}" id="l${n}">Link ${n}</a> `)}<script>l3.focus();</script>`),
+  "/grows": pageOf(`<div id="list">${many(4, (n) => `<a href="#p${n}" id="l${n}">Link ${n}</a> `)}</div>
+    <script>l3.onfocus = () => { l3.onfocus = null; list.insertAdjacentHTML("beforeend", \`${many(10, (n) => `<a href="#m${n}">More ${n}</a> `)}\`); };</script>`),
+  "/skips": pageOf(`${many(6, (n) => `<a href="#p${n}" id="l${n}">Link ${n}</a> `)}<script>l2.onblur = () => setTimeout(() => l6.focus());</script>`),
+  "/drops-focus": pageOf(`<a href="#a">Before</a> ${many(4, (n) => `<a href="#p${n}" onfocus="this.blur()">Shy ${n}</a> `)}`),
   "/busy": pageOf(`${many(13, (n) => `<button type="button">Part ${n}</button>`)}<button type="button">Buy now</button><button type="button">Subscribe</button>
     ${many(12, (n) => `<button type="button" class="more" aria-expanded="false" aria-controls="s${n}">More ${n}</button><div id="s${n}" hidden>Text ${n}</div>`)}
     <button type="button" aria-expanded="false" aria-controls="gone">Log out</button>
@@ -140,9 +159,49 @@ describe("what the scanner learns by using a page", { concurrency: 4 }, () => {
     ]);
   });
 
-  it("says on how many controls it did not look for keyboard focus", async () => {
+  it("looks for keyboard focus on every control of a long page", async () => {
     const run = await site.scan("/many-links");
-    assert.deepEqual(run.limitations.map(({ message }) => message), ["Whether keyboard focus can be seen was not checked on 3 more controls, because there are so many of them."]);
+    assert.deepEqual(run.limitations, []);
+    assert.match(run.probeResults.find(({ probeId }) => probeId === "keyboard-traversal")?.humanSummary ?? "", /visible on the 103 controls where that was checked/);
+  });
+
+  it("presses Tab until the end of a long page", async () => {
+    const run = await site.scan("/long");
+    assert.equal(run.probeResults.find(({ probeId }) => probeId === "keyboard-traversal")?.title, "Pressed Tab through the page and reached the end of the page after 100 controls.");
+    assert.deepEqual(run.limitations, []);
+  });
+
+  it("starts at the top, also when the page puts the focus further down", async () => {
+    const run = await site.scan("/starts-below");
+    assert.equal(run.probeResults.find(({ probeId }) => probeId === "keyboard-traversal")?.title, "Pressed Tab through the page and reached the end of the page after 4 controls.");
+  });
+
+  it("counts the controls that came while it was walking", async () => {
+    const run = await site.scan("/grows", { maxTabStepsPerPage: 5 });
+    assert.deepEqual(run.limitations.map(({ message }) => message), ["The walk with the Tab key ended after 5 of about 14 controls, because there are too many for one check. Try the others yourself."]);
+    assert.equal(run.probeResults.find(({ probeId }) => probeId === "keyboard-traversal")?.title, "Pressed Tab through the page and reached 5 of about 14 controls.");
+  });
+
+  it("says which controls Tab passed over", async () => {
+    const run = await site.scan("/skips");
+    assert.deepEqual(run.limitations.map(({ message }) => message), ['The walk with the Tab key did not come to 3 controls: link "Link 3", link "Link 4" and link "Link 5". Try them yourself.']);
+  });
+
+  it("goes back when something takes the focus on the way", async () => {
+    const [once, twice] = await Promise.all([site.scan("/grabs-focus"), site.scan("/skips-twice")]);
+    assert.equal(once.probeResults.find(({ probeId }) => probeId === "keyboard-traversal")?.title, "Pressed Tab through the page and reached the end of the page after 9 controls.");
+    assert.deepEqual(once.limitations, []);
+    assert.deepEqual(twice.limitations.map(({ message }) => message), ['The walk with the Tab key did not come to 3 controls: link "Link 3", link "Link 4" and link "Link 7". Try them yourself.'], "but nothing is reached that Tab cannot reach");
+  });
+
+  it("says where the walk with the Tab key ended early, and why", async () => {
+    const runs = await Promise.all([site.scan("/long", { maxTabStepsPerPage: 5 }), site.scan("/pulls-focus-back"), site.scan("/drops-focus")]);
+    assert.deepEqual(runs.map(({ limitations }) => limitations.filter(({ code }) => code === "walk-ended-early").map(({ message }) => message)), [
+      ["The walk with the Tab key ended after 5 of about 100 controls, because there are too many for one check. Try the others yourself."],
+      ["The walk with the Tab key ended after 2 of about 4 controls, because focus went back to link \"Offer\". Try the others yourself."],
+      ["The walk with the Tab key ended after 1 of about 5 controls, because focus disappeared after that. Try the others yourself."],
+    ]);
+    for (const run of runs) assert.doesNotMatch(run.probeResults.map(({ title }) => title).join("\n"), /reached the end/);
   });
 
   it("says nothing about that when it tried everything", async () => {
@@ -201,10 +260,26 @@ describe("what the scanner learns by using a page", { concurrency: 4 }, () => {
     assert.deepEqual(problemsOf(await site.scan("/own-focus-style")), []);
   });
 
-  it("accepts one that a script adds late, and one that shows up far from the control", async () => {
+  it("accepts one that a script adds late, but does not take a change somewhere else for one", async () => {
     const run = await site.scan("/slow-and-far-focus");
     assert.deepEqual(problemsOf(run), []);
-    assert.match(run.probeResults.find(({ probeId }) => probeId === "keyboard-traversal")?.humanSummary ?? "", /visible on the 2 controls where that was checked/);
+    assert.match(run.probeResults.find(({ probeId }) => probeId === "keyboard-traversal")?.humanSummary ?? "", /visible on the 1 control where that was checked/);
+    assert.deepEqual(run.limitations.map(({ message }) => message), ['Whether keyboard focus can be seen could not be judged on 1 control, because only something else on the page changes with it: link "Remote". Press Tab and look yourself.']);
+  });
+
+  it("finds focus that is hidden behind a bar", async () => {
+    const [below, above, fields] = await Promise.all([site.scan("/sticky-bar"), site.scan("/bar-on-top"), site.scan("/fields-behind-bar")]);
+    for (const run of [below, above, fields]) assert.deepEqual(problemsOf(run), ["focus-covered"]);
+    const finding = findingFor(below, "focus-covered");
+    assert.deepEqual(finding?.wcag, ["2.4.11"]);
+    assert.ok((finding?.affected ?? 0) >= 2, `${finding?.affected} covered`);
+    assert.match(finding?.whatHappened ?? "", /^Tab moved to link "Row \d+".* but the bar "Free delivery until Sunday" lay over them\. /);
+    assert.ok((finding?.highlights.length ?? 0) > 0, "shows where it is");
+    assert.match(findingFor(above, "focus-covered")?.whatHappened ?? "", /^Shift\+Tab moved to link "Row \d+"/, "only on the way back");
+  });
+
+  it("does not mind bars that hide nothing", async () => {
+    for (const path of ["/see-through-bar", "/thin-bar", "/drawn-checkbox"]) assert.deepEqual(problemsOf(await site.scan(path)), [], path);
   });
 
   it("finds focus that goes to slides and menus nobody can see", async () => {

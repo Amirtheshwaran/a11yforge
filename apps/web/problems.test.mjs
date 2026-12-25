@@ -175,6 +175,16 @@ describe("the headline", () => {
     assert.doesNotMatch(read([bad("label", false)]).text, /tried/);
   });
 
+  it("is no all-clear when something was in the way", () => {
+    const limits = (...codes) => ({ limitations: codes.map((code) => ({ code, message: `Message about ${code}.`, pageUrl: `${SITE}/` })), probeResults: [{ status: "passed", pageUrl: `${SITE}/` }] });
+    const inTheWay = read([], limits("undecided-color-contrast", "dialog-in-the-way", "time-budget-exceeded"));
+    assert.deepEqual(inTheWay, { title: "No problems found, but not everything could be checked.", text: "Message about dialog-in-the-way. Message about time-budget-exceeded." });
+    assert.equal(read([], limits("undecided-color-contrast", "not-pressed")).title, "These checks found no problems.");
+    const onlyAdvice = read([bad("region", false, advice)], limits("probe-error"));
+    assert.equal(onlyAdvice.title, "No WCAG failures found, but not everything could be checked. 1 thing could be better.");
+    assert.equal(onlyAdvice.text, "Message about probe-error.");
+  });
+
   it("keeps advice apart from what fails WCAG", () => {
     assert.equal(read([bad("label", true), bad("region", false, advice)]).title, "1 problem, and a fix that works.");
     assert.match(read([bad("label", true), bad("region", false, advice)]).text, /1 more thing could be better/);

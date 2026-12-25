@@ -1,7 +1,7 @@
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { chromium, type Browser, type Page } from "playwright";
-import { changedTiles, decodePng, tilesAround, withNeighbors } from "./pixels.js";
+import { areaOf, changedTiles, decodePng, tilesAround, withNeighbors } from "./pixels.js";
 
 /** Reads pictures that the real browser took. */
 describe("comparing pictures of the screen", () => {
@@ -41,11 +41,16 @@ describe("comparing pictures of the screen", () => {
     const second = decodePng(await page.screenshot());
     assert.deepEqual([...changedTiles(first, second)].sort(), ["1,2", "1,3", "6,2", "6,3"]);
     assert.equal(changedTiles(first, first).size, 0);
+    assert.deepEqual([...changedTiles(first, second, { x: 160, y: 32 })].sort(), ["11,4", "11,5", "16,4", "16,5"], "pictures of a part of the screen");
   });
 
   it("knows which squares are around a box", () => {
     assert.deepEqual([...tilesAround({ x: 40, y: 40, width: 10, height: 10 }, 8)].sort(), ["2,2", "2,3", "3,2", "3,3"]);
     assert.equal(withNeighbors(new Set(["5,5"])).size, 9);
+    assert.deepEqual(areaOf(new Set(["2,2", "3,3"]), { width: 1280, height: 720 }), { x: 16, y: 16, width: 64, height: 64 });
+    assert.deepEqual(areaOf(new Set(["0,44"]), { width: 1280, height: 720 }), { x: 0, y: 688, width: 32, height: 32 });
+    assert.equal(areaOf(new Set(["3,60"]), { width: 1280, height: 720 }), null);
+    assert.equal(areaOf(new Set(), { width: 1280, height: 720 }), null);
   });
 
   it("refuses other files", () => {

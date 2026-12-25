@@ -14,18 +14,21 @@ import { z } from "zod";
 // WebTarget
 // ---------------------------------------------------------------------------
 
+/** Two minutes for one page and one more for each further page, but never more than ten. */
+const timeLimitFor = (pages: number): number => Math.min(pages + 1, 10) * 60_000;
+
 export const ExplorationPolicySchema = z.object({
   /** Maximum number of same-origin pages to visit (bounded crawler). */
   maxPages: z.number().int().min(1).max(25).default(3),
-  /** Total wall-clock budget for the whole exploration. */
-  maxDurationMs: z.number().int().min(5_000).max(600_000).default(120_000),
+  /** Total wall-clock budget for the whole exploration. Depends on the number of pages when it is not given. */
+  maxDurationMs: z.number().int().min(5_000).max(600_000).optional(),
   /** Maximum Tab steps per page in the keyboard traversal probe. */
-  maxTabStepsPerPage: z.number().int().min(1).max(200).default(80),
+  maxTabStepsPerPage: z.number().int().min(1).max(1000).default(300),
   /** Maximum screenshots retained for the run. */
   maxScreenshots: z.number().int().min(0).max(60).default(30),
   /** Maximum per-navigation timeout. */
   navigationTimeoutMs: z.number().int().min(1_000).max(120_000).default(20_000),
-});
+}).transform((policy) => ({ ...policy, maxDurationMs: policy.maxDurationMs ?? timeLimitFor(policy.maxPages) }));
 
 export type ExplorationPolicy = z.infer<typeof ExplorationPolicySchema>;
 

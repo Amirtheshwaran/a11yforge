@@ -180,6 +180,11 @@ const BEHAVIORS: Record<string, Omit<ProblemWords, "title">> = {
     advice: "While a slide or menu is out of sight, hide it from the keyboard too.",
     topic: "keyboard",
   },
+  "focus-covered": {
+    why: "People who press Tab cannot see which control they are on, because something else lies on top of it.",
+    advice: "Keep the place behind a bar free with scroll-padding, and open a box that covers the page as a dialog, so that it is answered first.",
+    topic: "keyboard",
+  },
   "unreachable-control": {
     why: "For people who use a keyboard, a switch or voice control, a control that takes no focus does not exist.",
     advice: "Use a real button or link, which a keyboard can reach by itself.",
@@ -248,6 +253,7 @@ const CRITERIA: Record<string, string> = {
   "2.4.3": "Focus Order",
   "2.4.4": "Link Purpose (In Context)",
   "2.4.7": "Focus Visible",
+  "2.4.11": "Focus Not Obscured (Minimum)",
   "2.5.3": "Label in Name",
   "3.1.1": "Language of Page",
   "3.1.2": "Language of Parts",

@@ -13,7 +13,7 @@ Finds out where a website is hard to use with a keyboard or a screen reader. The
 ## How it works
 
 1. **It opens the site in a real browser.** Up to three pages, signed out, the way a visitor sees them.
-2. **It finds problems.** It runs the automated rules of [axe-core](https://github.com/dequelabs/axe-core), and it uses the page: it presses Tab all the way through, and opens dialogs, menus and tabs.
+2. **It finds problems.** It runs the automated rules of [axe-core](https://github.com/dequelabs/axe-core), and it uses the page: it presses Tab all the way through, and opens dialogs, menus and tabs. A dialog that covers the page, such as a question about cookies, is checked and then closed to get to the page behind it.
 3. **It tries a fix on the page.** Only in its own browser. The real site is never changed.
 4. **It runs the check that failed again.** The fix counts when that check passes now and the other automated rules find nothing new. Where only a person can decide, it says so.
 

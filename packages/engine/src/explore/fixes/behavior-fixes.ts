@@ -1,16 +1,17 @@
 import type { Page } from "playwright";
 import type { Fix, FixEdit, ProbeResult } from "@a11yforge/shared";
 import { affectedBy } from "../findings.js";
-import { checkDialog, pressOpener, type DialogOpener } from "../probes/dialog-probe.js";
+import { openAgain, pressOpener, startAtTop, type DialogOpener } from "../dialogs.js";
+import { checkDialog } from "../probes/dialog-probe.js";
 import { listExpandables, pressExpandable, readExpandState, type ExpandState } from "../probes/disclosure-probe.js";
-import { findHiding, focusShows } from "../focus-visibility.js";
+import { findCover, findHiding, focusShows, type Cover } from "../focus-visibility.js";
 import { focusById, readFocus } from "../probes/keyboard-probe.js";
 import { findUnreachableTabs, listTabs } from "../probes/tabs-probe.js";
 import { loadAxe } from "../probes/axe-probe.js";
 import { listOf, plural, type ProbeContext } from "../probes/types.js";
 import { announcementsOf, withAnnouncement } from "./announced.js";
 import { installFixTools, type Proposal } from "./in-page.js";
-import { announce, closeUp } from "./rule-fixes.js";
+import { announce, closeUp, fixRules, photographAround, type RuleFixes } from "./rule-fixes.js";
 import { dialogScript, expandedScript, pressScript, skipHiddenScript, tabsScript, untrapScript } from "./scripts.js";
 import { StyleReader, type StyleSource } from "./style-source.js";
 
@@ -47,8 +48,8 @@ const affectedElements = (result: ProbeResult): Affected[] => result.evidence.ma
 }));
 
 /** Opens a fresh practice tab and finds the affected elements in it. Null for one that is not there this time. */
-async function freshTab(ctx: BehaviorFixContext, affected: Affected[]): Promise<{ page: Page; ids: (number | null)[] }> {
-  const page = await ctx.freshPage();
+async function freshTab(ctx: BehaviorFixContext, affected: Affected[], firstVisit = false): Promise<{ page: Page; ids: (number | null)[] }> {
+  const page = await ctx.freshPage(firstVisit);
   await page.evaluate(installFixTools);
   const ids = await page.evaluate((selectors) => selectors.map((selector) => {
     const el = window.__a11yforge.find(selector);
@@ -85,24 +86,21 @@ const fixOf = (fixed: number, total: number, fix: Pick<Fix, "summary" | "proof">
 async function holdFocus({ ctx, result, failed }: Attempt): Promise<Fix | null> {
   const { dialog, opener } = result.evidence[0]?.data as { dialog: { selector: string }; opener: DialogOpener | null };
   const leaks = failed.some((other) => kindOf(other) === "dialog-focus-escape");
-  const { page } = await freshTab(ctx, []);
-  const stops = await countStops(page);
+  const { page } = await freshTab(ctx, [], opener === null);
+  // What Tab can reach without the dialog. Nothing of it may be lost.
+  const stops = opener === null ? ctx.surface.keyboardOrderSize : await countStops(page);
   const isModal = leaks || await page.evaluate((selector) => window.__a11yforge.find(selector)?.getAttribute("aria-modal") !== null, dialog.selector);
   const code = dialogScript(isModal ? '[aria-modal="true"]' : '[role="dialog"], [role="alertdialog"], dialog[open]', leaks);
   await page.evaluate(code);
   // A script that takes a closed dialog for an open one would switch the page off.
   if (opener !== null && (await countStops(page)) < stops) return null;
 
-  const opened = opener === null ? await page.evaluate((selector) => {
-    const tools = window.__a11yforge;
-    const el = tools.find(selector);
-    return el === null ? null : { ...tools.describe(el), modal: true, givenName: tools.explicitNameOf(el), heading: "", stops: tools.tabStops().filter((stop) => tools.contains(el, stop)).length };
-  }, dialog.selector) : (await pressOpener(page, opener))?.dialog ?? null;
-  if (opened === null || opened.selector !== dialog.selector) return null;
+  const opened = await openAgain(page, dialog, opener);
+  if (opened === null) return null;
   const check = await checkDialog({ ...ctx, captureScreenshot: async () => null, say: () => undefined }, page, opened, opener);
   const remaining = check.results.map(kindOf);
   const after = await countStops(page);
-  if (!check.closed || remaining.includes(kindOf(result)) || remaining.includes("dialog-focus-escape") || after < stops) return null;
+  if (check.closedWith === null || remaining.includes(kindOf(result)) || remaining.includes("dialog-focus-escape") || after < stops) return null;
 
   const pressed = opener === null ? "" : `pressed Enter on ${opener.label} and `;
   return fixOf(1, 1, {
@@ -111,7 +109,7 @@ async function holdFocus({ ctx, result, failed }: Attempt): Promise<Fix | null> 
       : "Send focus back to the control that opened the dialog.",
     code,
     proof: [
-      ...(leaks ? [`Added this script to the page in a real browser, ${pressed}pressed Tab and Shift+Tab all the way round: focus stayed on the dialog's ${plural(opened.stops, "control")}.`] : []),
+      ...(leaks ? [`Added this script to the page in a real browser, ${pressed}pressed Tab and Shift+Tab all the way round: focus stayed ${opened.embedded ? "in the dialog" : `on the dialog's ${plural(opened.stops, "control")}`}.`] : []),
       ...(opener === null || check.focusAfter === null ? [] : [`${leaks ? "" : `Added this script to the page in a real browser and ${pressed.replace(/ and $/, "")}. `}Closed the dialog with ${check.closedWith}: focus went back to ${check.focusAfter}.`]),
       `Afterwards Tab could still reach all ${plural(after, "control")} on the page.`,
     ],
@@ -136,6 +134,16 @@ async function nameDialog({ ctx, result }: Attempt): Promise<Fix | null> {
     edits: edits.reverse(),
     proof: [`Made this change in a real browser and opened the dialog with ${opener.label} again: the browser now tells screen readers it is the "${name}" dialog.`],
   });
+}
+
+/** Opens the dialog again and fixes what the automated rules found in it. Null when it does not open again. */
+export async function fixRulesInDialog(ctx: BehaviorFixContext, result: ProbeResult): Promise<RuleFixes | null> {
+  const { dialog, opener } = result.evidence[0]?.data as { dialog: { selector: string }; opener: DialogOpener | null };
+  const page = await ctx.freshPage(opener === null);
+  const opened = await openAgain(page, dialog, opener);
+  if (opened === null) return null;
+  await loadAxe(page);
+  return fixRules({ ...ctx, page, within: opened.id });
 }
 
 // --------------------------------------------------------------------- tabs
@@ -353,6 +361,16 @@ const cssRule = (selectors: string[], declarations: string[], important: boolean
 /** Adds a state to each selector in a list, before any ::before or ::after. */
 const withState = (list: string, state: string): string[] => list.split(/,\s*\n\s*/).map((selector) => selector.replace(/(::[\w-]+)?$/, `${state}$1`));
 
+/** Adds these styles to the page, in place of the ones that were tried before. */
+const useStyles = (page: Page, css: string): Promise<void> => page.evaluate((text) => {
+  const holder = window as unknown as { __a11yforgeFocus?: CSSStyleSheet };
+  if (holder.__a11yforgeFocus === undefined) {
+    holder.__a11yforgeFocus = new CSSStyleSheet();
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, holder.__a11yforgeFocus];
+  }
+  holder.__a11yforgeFocus.replaceSync(text);
+}, css);
+
 type Way = "ring" | "inside" | "reveal" | "around" | "next" | "none";
 
 /** Runs inside the page: why focus cannot be seen here, and which element could show it. */
@@ -387,7 +405,7 @@ function explainFocus(id: number): { way: Way; holder: number } {
 async function showsFocus(page: Page, id: number): Promise<boolean> {
   if (!(await page.evaluate(focusById, id))) return false;
   const { stop } = await page.evaluate(readFocus);
-  return stop?.id === id && (stop.outlined || await focusShows(page, stop) === "yes");
+  return stop?.id === id && (stop.outlined || (await focusShows(page, stop)).answer === "yes");
 }
 
 async function showFocus({ ctx, result }: Attempt): Promise<Fix | null> {
@@ -434,33 +452,25 @@ async function showFocus({ ctx, result }: Attempt): Promise<Fix | null> {
       ...(reveal === "" ? [] : [cssRule(withState(reveal, ":focus"), REVEAL, !isFirstTry)]),
     ];
   };
-  const useStyles = (css: string): Promise<void> => page.evaluate((text) => {
-    const holder = window as unknown as { __a11yforgeFocus?: CSSStyleSheet };
-    if (holder.__a11yforgeFocus === undefined) {
-      holder.__a11yforgeFocus = new CSSStyleSheet();
-      document.adoptedStyleSheets = [...document.adoptedStyleSheets, holder.__a11yforgeFocus];
-    }
-    holder.__a11yforgeFocus.replaceSync(text);
-  }, css);
   const stillHidden = async (list: number[]): Promise<number[]> => {
     const hidden: number[] = [];
-    for (const id of list) if (!(await showsFocus(page, id))) hidden.push(id);
+    for (const id of list) if (ctx.outOfTime() || !(await showsFocus(page, id))) hidden.push(id);
     return hidden;
   };
 
   const possible = ids.filter((id) => reasons.get(id)?.way !== "none");
   let rules = await rulesFor(possible, true);
-  await useStyles(rules.join("\n"));
+  await useStyles(page, rules.join("\n"));
   const stubborn = await stillHidden(possible);
   let fixed = possible.filter((id) => !stubborn.includes(id));
   if (stubborn.length > 0) {
     const stronger = await rulesFor(stubborn, false);
-    await useStyles([...rules, ...stronger].join("\n"));
+    await useStyles(page, [...rules, ...stronger].join("\n"));
     const hopeless = await stillHidden(stubborn);
     const helped = stubborn.filter((id) => !hopeless.includes(id));
     // Only what works belongs in the report, so write it again without the rest.
     rules = [...(await rulesFor(fixed, true)), ...(await rulesFor(helped, false))];
-    await useStyles(rules.join("\n"));
+    await useStyles(page, rules.join("\n"));
     const remaining = await stillHidden([...fixed, ...helped]);
     fixed = [...fixed, ...helped].filter((id) => !remaining.includes(id));
   }
@@ -469,7 +479,7 @@ async function showFocus({ ctx, result }: Attempt): Promise<Fix | null> {
 
   const pictureOf = async (): Promise<Buffer | null> => ((await page.evaluate(focusById, example)) ? closeUp(page, example) : null);
   const after = await pictureOf();
-  await useStyles("");
+  await useStyles(page, "");
   const before = await pictureOf();
   const known = fixed.flatMap((id) => sources.get(id) ?? []);
   const causes = [...new Map(known.map((source) => [`${source.selector}${source.where}`, source])).values()];
@@ -589,6 +599,113 @@ async function skipHidden({ ctx, result }: Attempt): Promise<Fix | null> {
   });
 }
 
+// ----------------------------------------------- focus behind something else
+
+/** Runs inside the page: the part that scrolls when focus goes to this control, and where it is. Null for the page itself. */
+function scrollerOf(id: number): { id: number | null; top: number; bottom: number } {
+  const tools = window.__a11yforge;
+  const parentOf = (node: Element): Element | null => node.parentElement ?? (node.getRootNode() as Partial<ShadowRoot>).host ?? null;
+  const ofRoot = getComputedStyle(document.documentElement).overflowY;
+  for (let node = parentOf(tools.byId(id) ?? document.body); node !== null && node !== document.documentElement; node = parentOf(node)) {
+    // What the body says about scrolling is about the whole page, unless the page has its own say.
+    if (node === document.body && ofRoot === "visible") break;
+    if (!/auto|scroll/.test(getComputedStyle(node).overflowY) || node.scrollHeight <= node.clientHeight) continue;
+    const { top, bottom } = node.getBoundingClientRect();
+    return { id: tools.idOf(node), top, bottom };
+  }
+  return { id: null, top: 0, bottom: window.innerHeight };
+}
+
+/** Lets the page scroll further, so that a bar does not lie over the control with focus. */
+async function uncover({ ctx, result }: Attempt): Promise<Fix | null> {
+  // Boxes about cookies and the like only come up for someone who was never here, and often a moment later.
+  const { page, ids } = await freshTab(ctx, affectedElements(result), ctx.arrival === null);
+  const covers = result.evidence.map(({ data }) => (data["cover"] as Cover).selector);
+  await page.waitForFunction((selectors) => selectors.every((selector) => {
+    const el = window.__a11yforge.find(selector);
+    return el !== null && window.__a11yforge.isRendered(el);
+  }), [...new Set(covers)], { timeout: 4000 }).catch(() => undefined);
+  const wanted = result.evidence.flatMap(({ data }, index) => {
+    const { room } = data["cover"] as Cover;
+    const id = ids[index] ?? null;
+    return id === null || room === null ? [] : [{ id, room, isWayBack: data["isWayBack"] === true }];
+  });
+  if (wanted.length === 0) return null;
+
+  const RING_ROOM = 10;
+  const padding = new Map<number | null, Map<string, number>>();
+  for (const { id, room } of wanted) {
+    const scroller = await page.evaluate(scrollerOf, id);
+    const size = Math.ceil(room.edge === "top" ? room.size - scroller.top : room.size - ((page.viewportSize()?.height ?? scroller.bottom) - scroller.bottom)) + RING_ROOM;
+    const edges = padding.get(scroller.id) ?? new Map<string, number>();
+    padding.set(scroller.id, edges.set(room.edge, Math.max(size, edges.get(room.edge) ?? 0)));
+  }
+  /** The first and last controls may need more: where the page ends, it cannot scroll any further. */
+  const stylesWith = async (atTheEnds: boolean): Promise<string> => {
+    const rules: string[] = [];
+    for (const [scroller, edges] of padding) {
+      const selector = scroller === null ? "html" : await selectorFor(page, [scroller]);
+      if (selector === null) continue;
+      const [scrolled, own] = ["scroll-padding", "padding"].map((property) => [...edges].map(([edge, size]) => `${property}-${edge}: ${size}px`)) as [string[], string[]];
+      rules.push(cssRule([selector], atTheEnds && scroller !== null ? [...scrolled, ...own] : scrolled, false));
+      if (atTheEnds && scroller === null) rules.push(cssRule(["body"], own, false));
+    }
+    return rules.join("\n\n");
+  };
+
+  /** One control to show in pictures: the first that is behind something in this tab. */
+  let example: number | null = null;
+  let picture: Buffer | null = null;
+  /** Goes past the controls again, the way the check did, and says which ones are behind something. */
+  const goPast = async (isWayBack: boolean): Promise<{ passed: Set<number>; behind: Set<number> }> => {
+    const left = new Set(wanted.filter((one) => one.isWayBack === isWayBack).map(({ id }) => id));
+    const [passed, behind] = [new Set<number>(), new Set<number>()];
+    // A box that takes the focus while it opens cuts the first try short.
+    for (let tries = 0; tries < 2 && left.size > 0; tries += 1) {
+      if (isWayBack) await page.evaluate(() => (window.__a11yforge.tabStops().at(-1) as HTMLElement | undefined)?.focus());
+      else await startAtTop(page);
+      for (let presses = 0; presses < ctx.maxTabSteps && left.size > 0 && !ctx.outOfTime(); presses += 1) {
+        await page.keyboard.press(isWayBack ? "Shift+Tab" : "Tab");
+        await page.waitForTimeout(20);
+        const { stop } = await page.evaluate(readFocus);
+        if (stop === null) break;
+        passed.add(stop.id);
+        if ((await page.evaluate(findCover, stop.id)) !== null) behind.add(stop.id);
+        if (left.delete(stop.id) && behind.has(stop.id)) example ??= stop.id;
+        if (stop.id === example && stop.box !== null) picture = await photographAround(page, stop.box);
+      }
+    }
+    return { passed, behind };
+  };
+  const goBothWays = async (): Promise<{ down: Awaited<ReturnType<typeof goPast>>; back: Awaited<ReturnType<typeof goPast>> }> => ({ down: await goPast(false), back: await goPast(true) });
+  const before = await goBothWays();
+  const pictureBefore = picture as Buffer | null;
+  const tryStyles = async (code: string): Promise<{ code: string; fixed: typeof wanted; picture: Buffer | null }> => {
+    picture = null;
+    await useStyles(page, code);
+    const after = await goBothWays();
+    const isWorse = (["down", "back"] as const).some((way) => [...after[way].behind].some((id) => before[way].passed.has(id) && !before[way].behind.has(id)));
+    const fixed = wanted.filter(({ id, isWayBack }) => {
+      const way = isWayBack ? "back" : "down";
+      return !isWorse && before[way].behind.has(id) && after[way].passed.has(id) && !after[way].behind.has(id);
+    });
+    return { code, fixed, picture: fixed.some(({ id }) => id === example) ? picture : null };
+  };
+  const simple = await tryStyles(await stylesWith(false));
+  const thorough = simple.fixed.length === wanted.length ? simple : await tryStyles(await stylesWith(true));
+  const { code, fixed, picture: pictureAfter } = thorough.fixed.length > simple.fixed.length ? thorough : simple;
+  if (fixed.length === 0) return null;
+
+  const keys = [...(fixed.some(({ isWayBack }) => !isWayBack) ? ["Tab"] : []), ...(fixed.some(({ isWayBack }) => isWayBack) ? ["Shift+Tab"] : [])];
+  return fixOf(fixed.length, affectedBy(result), {
+    summary: "Keep room for what stays in place when the page scrolls to a control.",
+    code,
+    language: "css",
+    proof: [`Added these styles to the page in a real browser and pressed ${keys.join(" and ")} to get to ${fixed.length === 1 ? "the control" : `the ${fixed.length} controls`} again: nothing lay over ${fixed.length === 1 ? "it" : "them"} this time.`],
+    images: pictureBefore === null || pictureAfter === null || pictureBefore.equals(pictureAfter) ? null : await ctx.saveImages(pictureBefore, pictureAfter),
+  });
+}
+
 const RECIPES: Record<string, (attempt: Attempt) => Promise<Fix | null>> = {
   "dialog-focus-escape": holdFocus,
   "dialog-focus-lost": holdFocus,
@@ -601,6 +718,7 @@ const RECIPES: Record<string, (attempt: Attempt) => Promise<Fix | null>> = {
   "keyboard-trap": untrap,
   "focus-not-visible": showFocus,
   "focus-out-of-sight": skipHidden,
+  "focus-covered": uncover,
 };
 
 /** Tries a fix for each problem. `unfinished` lists the kinds whose attempt broke off. */

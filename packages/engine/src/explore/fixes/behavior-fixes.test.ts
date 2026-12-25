@@ -1,6 +1,7 @@
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { fixFor, findingFor, openTestSite, pageOf, type TestSite } from "../test-support.js";
+import type { ExplorationRun } from "@a11yforge/shared";
+import { fixFor, findingFor, openTestSite, pageOf, rowsBehind, type TestSite } from "../test-support.js";
 
 /** Fixes for what people run into with a keyboard, proven by doing the same thing again. */
 
@@ -37,6 +38,19 @@ const PAGES = {
   "/drawn-checkbox": pageOf(`<label class="choice"><input type="checkbox"><span>Weekly news</span></label> <div><input type="checkbox" id="c" class="off"><label for="c">Daily news</label></div>`,
     "<style>input { position: absolute; opacity: 0; outline: none; }</style>"),
   "/many-links": pageOf(`<div class="menu">${Array.from({ length: 14 }, (_, n) => `<p><a href="#${n}">Link ${n}</a></p>`).join("")}</div>`, "<style>a { outline: none !important; }</style>"),
+  // Every look at a control takes long here, because something keeps changing at the other end of the screen.
+  "/slow-to-check": pageOf(`<div style="columns:4">${Array.from({ length: 80 }, (_, index) => `<p><a href="#${index}">Link ${index + 1}</a></p>`).join("")}</div>
+    <div id="far" style="position:fixed;right:0;bottom:0;width:90px;height:60px"></div><script>let n = 0; setInterval(() => { n += 40; far.style.background = "hsl(" + n + " 80% 60%)"; }, 60);</script>`,
+    "<style>a:focus { outline: none }</style>"),
+  "/bar-below": rowsBehind("left:0;right:0;bottom:0;height:130px", "padding-bottom:130px"),
+  "/bar-over-end": rowsBehind("left:0;right:0;bottom:0;height:130px"),
+  "/bar-above": rowsBehind("left:0;right:0;top:0;height:130px", "padding-top:130px"),
+  "/bar-over-list": rowsBehind("left:0;right:0;bottom:0;height:130px", "position:absolute;inset:0;overflow:auto"),
+  "/asks-once": rowsBehind("left:0;right:0;bottom:0;height:130px", "padding-bottom:130px").replace('<div style="position:fixed', '<div id="bar" hidden style="position:fixed')
+    // Like many of them, it takes the focus while someone is on the way through the page.
+    .replace("Free delivery until Sunday", '<button type="button" id="ok">Fine</button>')
+    .replace("</main>", '<script>bar.hidden = document.cookie.includes("seen"); document.cookie = "seen=1"; let presses = 0; onkeydown = ({ key }) => { presses += key === "Tab"; if (presses === 3 && !bar.hidden) setTimeout(() => ok.focus()); };</script></main>'),
+  "/box-beside": rowsBehind("left:0;top:0;bottom:0;width:400px"),
   "/carousel": pageOf(`<p><a href="#before">Before</a></p>
     <div class="window" style="position:relative;width:300px;height:60px;overflow:hidden"><ul style="position:absolute;top:-120px;margin:0;padding:0;list-style:none">
       ${[1, 2, 3, 4, 5].map((n) => `<li style="height:60px"><a href="/deal-${n}">Slide ${n}</a></li>`).join("")}</ul></div>
@@ -138,6 +152,34 @@ describe("fixes for keyboard and screen reader behavior", { concurrency: 4 }, ()
     assert.match(fix.proof[1] ?? "", /into view/);
     assert.equal(fixFor(menu, "focus-out-of-sight").status, "proven");
     assert.equal(findingFor(faded, "focus-out-of-sight")?.fix, null, "how a faded menu opens is not known");
+  });
+
+  it("keeps enough time to try a fix, however long the checks would take", async () => {
+    const run = await site.scan("/slow-to-check", { maxDurationMs: 14_000 });
+    assert.match(fixFor(run, "focus-not-visible").code, /outline: 2px solid/);
+    assert.match(run.limitations.map(({ message }) => message).join("\n"), /^Whether keyboard focus can be seen was not checked on \d+ more controls, because there was not enough time\.$/);
+    assert.match(run.probeResults.map(({ title }) => title).join("\n"), /^Pressed Tab through the page and reached the end of the page after 80 controls\.$/m);
+  });
+
+  it("tries it as someone who is there for the first time, like the check that found it", async () => {
+    const fix = fixFor(await site.scan("/asks-once"), "focus-covered");
+    assert.deepEqual([fix.status, fix.fixed], ["proven", fix.total]);
+    assert.ok(fix.images !== null, "with a picture of a control behind the bar");
+  });
+
+  it("scrolls controls out from under a bar", async () => {
+    const [below, above, end, list, beside] = await Promise.all(["/bar-below", "/bar-above", "/bar-over-end", "/bar-over-list", "/box-beside"].map((path) => site.scan(path))) as [ExplorationRun, ExplorationRun, ExplorationRun, ExplorationRun, ExplorationRun];
+    const fix = fixFor(below, "focus-covered");
+    assert.deepEqual([fix.status, fix.fixed, fix.language], ["proven", fix.total, "css"]);
+    assert.match(fix.code, /^html \{\n {2}scroll-padding-bottom: 1[3-6]\dpx;\n\}$/);
+    assert.match(fix.proof[0] ?? "", /pressed Tab .*nothing lay over/);
+    assert.ok(fix.images !== null, "shows it");
+    assert.match(fixFor(above, "focus-covered").code, /^html \{\n {2}scroll-padding-top: /);
+    assert.match(fixFor(above, "focus-covered").proof[0] ?? "", /pressed Shift\+Tab /);
+    assert.match(fixFor(end, "focus-covered").code, /^html \{\n {2}scroll-padding-bottom: (\d+)px;\n\}\n\nbody \{\n {2}padding-bottom: \1px;\n\}$/, "the last links need room below them, too");
+    assert.equal(fixFor(end, "focus-covered").status, "proven");
+    assert.match(fixFor(list, "focus-covered").code, /^(?!html)[^{]+ \{\n {2}scroll-padding-bottom: /, "for a list that scrolls by itself");
+    assert.equal(findingFor(beside, "focus-covered")?.fix, null, "scrolling does not help beside a tall box");
   });
 
   it("lets Tab out of a trap, and claims nothing when it cannot", async () => {

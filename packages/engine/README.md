@@ -4,18 +4,26 @@ How A11yForge decides what is a problem, which fixes work, and which change of a
 
 ## A check
 
-`runExploration` in `src/explore/orchestrator.ts` opens up to 25 pages of one site (normally 3, for at most two minutes), and runs these on each:
+`runExploration` in `src/explore/orchestrator.ts` opens up to 25 pages of one site, normally 3, and runs these on each:
 
 | Check | What it reports |
 | --- | --- |
-| Rules (`axe-probe.ts`) | What axe-core finds. What it cannot decide, such as the contrast of text on a picture, is listed apart from the problems. |
-| Tab key (`keyboard-probe.ts`) | Places that keyboard focus cannot leave, focus that cannot be seen, and focus that goes to something out of sight. |
+| Rules (`axe-probe.ts`) | What axe-core finds on the page, and inside each dialog that opens. What it cannot decide, such as the contrast of text on a picture, is listed apart from the problems. |
+| Tab key (`keyboard-probe.ts`) | Places that keyboard focus cannot leave, focus that cannot be seen, and focus that goes to something out of sight or behind a bar that stays on the screen. |
 | Reach (`reach-probe.ts`) | Controls that Tab never gets to. |
 | Dialogs (`dialog-probe.ts`) | Focus that leaves an open dialog, or is lost when it closes, and dialogs without a name. |
 | Menus and sections (`disclosure-probe.ts`) | Controls that open something for the mouse but not for Enter or Space, and ones that do not tell screen readers that they opened. |
 | Tabs (`tabs-probe.ts`) | Tabs without a name, and tabs that neither Tab nor the arrow keys get to. |
 
+Whether focus can be seen is decided with pictures of the screen, with and without focus on a control (`focus-visibility.ts`). What moves by itself, such as a slideshow, does not count.
+
 Everything that has to press something happens in a practice tab, which cannot send data or leave the page (`practice-tab.ts`). Buttons that submit, or whose words suggest a purchase, a message or a deletion, are never pressed.
+
+Some pages open with a dialog that covers them, such as a question about cookies. It is checked by itself, then closed, and the rest of the checks run on the page behind it (`dialogs.ts`). Escape is tried first, then buttons to close or refuse. "Accept" is pressed only when nothing else closes a question about cookies. Since this happens in a practice tab, the site is never told.
+
+One page gets two minutes, every further page adds one, and ten minutes are the limit. The time is shared between the pages, and a third of it is kept for trying fixes.
+
+What a check did not get to is part of the result: a dialog that could not be closed, buttons that were not pressed, controls that there was no time to look at, a walk with the Tab key that ended early (at the latest after 300 controls), a check that broke off, or time that ran out.
 
 Addresses that are not on the public internet are refused, also when a page redirects to one, unless `A11YFORGE_ALLOW_PRIVATE_TARGETS` is `true` (`target.ts`).
 

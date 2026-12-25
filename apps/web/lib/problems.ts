@@ -221,6 +221,9 @@ export function hasCompletedChecks(run: Pick<ExplorationRun, "probeResults">): b
   return run.probeResults.some(({ status }) => status === "passed" || status === "failed");
 }
 
+/** What leaves so much unchecked that "no problems" would mislead. */
+const GAPS = new Set(["dialog-in-the-way", "time-budget-exceeded", "probe-error"]);
+
 /** The result in one sentence, and what to know about it. */
 export function headlineOf(run: Pick<ExplorationRun, "probeResults" | "limitations">, problems: Problem[]): { title: string; text: string } {
   if (!hasCompletedChecks(run)) {
@@ -233,9 +236,12 @@ export function headlineOf(run: Pick<ExplorationRun, "probeResults" | "limitatio
     ? "Each fix was tried on the page in our own browser, and the check that found the problem was run again. Nothing on the real site has changed."
     : "";
   if (required.length === 0) {
-    return advice === 0
-      ? { title: "These checks found no problems.", text: "That is a good sign, but not a guarantee. Some problems only a person can find." }
-      : { title: `No WCAG failures found. ${plural(advice, "thing")} could be better.`, text: tried };
+    const gaps = unique(run.limitations.filter(({ code }) => GAPS.has(code)).map(({ message }) => message));
+    const but = gaps.length === 0 ? "" : ", but not everything could be checked";
+    if (advice > 0) return { title: `No WCAG failures found${but}. ${plural(advice, "thing")} could be better.`, text: [...gaps, tried].join(" ").trim() };
+    return gaps.length > 0
+      ? { title: `No problems found${but}.`, text: gaps.join(" ") }
+      : { title: "These checks found no problems.", text: "That is a good sign, but not a guarantee. Some problems only a person can find." };
   }
   const title = required.every(({ status }) => status === "unknown") ? `${plural(required.length, "problem")} found.`
     : works === required.length ? `${plural(works, "problem")}, and a fix that works${works === 1 ? "" : " for each"}.`
@@ -263,6 +269,8 @@ const SEVERAL_PAGES: Record<string, (count: number) => string> = {
   "not-pressed": (count) => `Not every button and menu was tried on ${count} pages. Try the others yourself with the keyboard.`,
   "focus-not-judged": (count) => `Whether keyboard focus can be seen could not be judged everywhere on ${count} pages. Press Tab there and look yourself.`,
   "undecided-color-contrast": (count) => `The contrast of some text could not be measured on ${count} pages, because there is more than a plain color behind it. Look at it yourself.`,
+  "dialog-in-the-way": (count) => `${count} pages opened with a dialog that could not be closed. What is behind it was only checked in part.`,
+  "walk-ended-early": (count) => `The walk with the Tab key did not get to every control on ${count} pages. Try the others yourself.`,
   "fix-error": (count) => `Not every fix could be tried out on ${count} pages, so some problems are listed without one.`,
 };
 

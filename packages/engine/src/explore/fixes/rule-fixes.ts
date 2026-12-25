@@ -18,6 +18,8 @@ import type { ProbeContext } from "../probes/types.js";
 
 export interface FixContext {
   page: Page;
+  /** Fixes only what is in this open dialog. The rest of the page must still not get worse. */
+  within?: number;
   say: ProbeContext["say"];
   /** Saves a before and after picture, and returns their names. */
   saveImages: (before: Buffer, after: Buffer) => Promise<Fix["images"]>;
@@ -172,7 +174,7 @@ export async function closeUp(page: Page, id: number): Promise<Buffer | null> {
   return picture;
 }
 
-async function photographAround(page: Page, box: MeasuredBox): Promise<Buffer | null> {
+export async function photographAround(page: Page, box: MeasuredBox): Promise<Buffer | null> {
   const width = Math.min(box.viewportWidth, Math.max(box.width + 80, 420));
   const height = Math.min(box.viewportHeight, Math.max(box.height + 60, 130), 360);
   const x = Math.max(0, Math.min(box.x - (width - Math.min(box.width, width)) / 2, box.viewportWidth - width));
@@ -191,10 +193,19 @@ const MAX_ROUNDS = 4;
 export async function fixRules(ctx: FixContext): Promise<RuleFixes> {
   const { page } = ctx;
   await page.evaluate(installFixTools);
-  const baseline = await failingNow(page);
+  const everything = await failingNow(page);
+  const inside = new Set(await page.evaluate(({ within, ids }) => {
+    const tools = window.__a11yforge;
+    const dialog = within === null ? null : tools.byId(within);
+    return ids.filter((id) => {
+      const el = tools.byId(id);
+      return dialog === null || (el !== null && tools.contains(dialog, el));
+    });
+  }, { within: ctx.within ?? null, ids: everything.map(({ id }) => id) }));
+  const baseline = everything.filter(({ id }) => inside.has(id));
   const nothing = { fixes: new Map<string, Fix>(), before: baseline.length, after: baseline.length };
   if (baseline.length === 0) return nothing;
-  const known = new Set(baseline.map(keyOf));
+  const known = new Set(everything.map(keyOf));
   const nodesOf = (rule: string): FailingNode[] => baseline.filter((node) => node.rule === rule);
 
   const { declared, text } = await page.evaluate(() => ({
@@ -260,7 +271,8 @@ export async function fixRules(ctx: FixContext): Promise<RuleFixes> {
 
   let now = await failingNow(page);
   let settled = false;
-  for (let round = 0; round < MAX_ROUNDS; round += 1) {
+  // Without enough time to see whether they work, there are no fixes to speak of.
+  for (let round = 0; round < MAX_ROUNDS && !ctx.outOfTime(); round += 1) {
     ctx.checkCancelled();
     const applied = styles; // These were on the page when the rules ran.
     const failing = new Map(now.map((node) => [keyOf(node), node]));
@@ -378,7 +390,7 @@ export async function fixRules(ctx: FixContext): Promise<RuleFixes> {
       fixed,
       total,
       proof: [
-        `Made this change on the page in a real browser and ${again}`,
+        `Made this change ${ctx.within === undefined ? "on the page in a real browser" : "in a real browser with the dialog open"} and ${again}`,
         "Every other automated check gave the same result or a better one.",
         ...(looksTheSame && ownStyles.length === 0 && !own.some((proposal) => visible.includes(proposal)) ? ["The page looks exactly the same before and after, pixel for pixel."] : []),
       ],

@@ -57,6 +57,8 @@ export interface PageTools {
   aroundOf: (el: Element) => Surroundings;
   /** Where the part of an element that is on show is. Null when nothing of it is, like a slide that has moved on. */
   boxOf: (el: Element) => MeasuredBox | null;
+  /** What is on top at a spot on the screen, looking inside open shadow roots. */
+  hitAt: (x: number, y: number) => Element | null;
   /** Scrolls the page, and everything around the element, until it is in the middle. `scrollBack` undoes that. */
   bringIntoView: (el: Element) => void;
   scrollBack: () => void;
@@ -184,7 +186,8 @@ export function installPageTools(): void {
   const referenced = (el: Element, attribute: string): string => {
     const root = el.getRootNode() as Document | ShadowRoot;
     return (el.getAttribute(attribute) ?? "").split(/\s+/).filter(Boolean)
-      .map((id) => clean(root.getElementById(id)?.textContent)).filter(Boolean).join(" ");
+      .map((id) => root.getElementById(id))
+      .map((other) => clean(other?.getAttribute("aria-label") || other?.textContent || other?.getAttribute("alt") || other?.getAttribute("title"))).filter(Boolean).join(" ");
   };
 
   const explicitNameOf = (el: Element): string =>
@@ -403,17 +406,22 @@ export function installPageTools(): void {
     return modal === undefined ? found : found.filter((el) => contains(modal, el));
   };
 
-  /** What a visitor would hit by clicking the middle of this element. */
-  const isOnTop = (el: Element): boolean => {
-    const rect = el.getBoundingClientRect();
-    const x = Math.min(Math.max(rect.x + rect.width / 2, 0), window.innerWidth - 1);
-    const y = Math.min(Math.max(rect.y + rect.height / 2, 0), window.innerHeight - 1);
+  const hitAt = (x: number, y: number): Element | null => {
     let hit = document.elementFromPoint(x, y);
     while (hit?.shadowRoot != null) {
       const inner = hit.shadowRoot.elementFromPoint(x, y);
       if (inner === null || inner === hit) break;
       hit = inner;
     }
+    return hit;
+  };
+
+  /** Whether a visitor who clicks the middle of this element would hit it. */
+  const isOnTop = (el: Element): boolean => {
+    const rect = el.getBoundingClientRect();
+    const x = Math.min(Math.max(rect.x + rect.width / 2, 0), window.innerWidth - 1);
+    const y = Math.min(Math.max(rect.y + rect.height / 2, 0), window.innerHeight - 1);
+    const hit = hitAt(x, y);
     return hit !== null && contains(el, hit);
   };
 
@@ -435,7 +443,7 @@ export function installPageTools(): void {
   Object.defineProperty(window, "__a11yforge", {
     value: {
       idOf, byId, selectorOf, find, roleOf, nameOf, explicitNameOf, textOf,
-      isRendered, contains, openingTag, tagOf, attributesOf, aroundOf, boxOf, bringIntoView, scrollBack, describe, activeElement, tabStops, queryAll, openDialogs, isModal, isFalseAlarm,
+      isRendered, contains, openingTag, tagOf, attributesOf, aroundOf, boxOf, hitAt, bringIntoView, scrollBack, describe, activeElement, tabStops, queryAll, openDialogs, isModal, isFalseAlarm,
     } satisfies PageTools,
     enumerable: false,
   });

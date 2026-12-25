@@ -52,8 +52,8 @@ export function decodePng(png: Buffer): Pixels {
 
 const TILE = 16;
 
-/** The squares of the screen that differ, as "column,row". */
-export function changedTiles(a: Pixels, b: Pixels): Set<string> {
+/** The squares of the screen that differ, as "column,row". `area` is the part of the screen that both pictures show. */
+export function changedTiles(a: Pixels, b: Pixels, area: { x: number; y: number } = { x: 0, y: 0 }): Set<string> {
   const changed = new Set<string>();
   const wide = TILE * (a.stride / a.width);
   for (let y = 0; y < a.height; y += 1) {
@@ -61,7 +61,7 @@ export function changedTiles(a: Pixels, b: Pixels): Set<string> {
     if (a.data.compare(b.data, row, row + a.stride, row, row + a.stride) === 0) continue;
     for (let x = 0; x < a.stride; x += wide) {
       const end = row + Math.min(x + wide, a.stride);
-      if (a.data.compare(b.data, row + x, end, row + x, end) !== 0) changed.add(`${x / wide},${Math.floor(y / TILE)}`);
+      if (a.data.compare(b.data, row + x, end, row + x, end) !== 0) changed.add(`${area.x / TILE + x / wide},${area.y / TILE + Math.floor(y / TILE)}`);
     }
   }
   return changed;
@@ -74,6 +74,28 @@ export function tilesAround(box: { x: number; y: number; width: number; height: 
     for (let y = Math.floor((box.y - room) / TILE); y <= (box.y + box.height + room) / TILE; y += 1) tiles.add(`${x},${y}`);
   }
   return tiles;
+}
+
+/** Whether squares lie all around others, like a frame. */
+export function isAround(frame: Iterable<string>, inner: Set<string>): boolean {
+  const range = (tiles: Iterable<string>, side: 0 | 1): [number, number] => {
+    const numbers = [...tiles].map((tile) => Number(tile.split(",")[side]));
+    return [Math.min(...numbers), Math.max(...numbers)];
+  };
+  return inner.size > 0 && ([0, 1] as const).every((side) => {
+    const [[from, to], [first, last]] = [range(frame, side), range(inner, side)];
+    return from <= first && to >= last;
+  });
+}
+
+/** The part of the screen that these squares and their neighbors are in. Null when they are out of sight. */
+export function areaOf(tiles: Set<string>, screen: { width: number; height: number }): { x: number; y: number; width: number; height: number } | null {
+  const [columns, rows] = [0, 1].map((side) => [...tiles].map((tile) => Number(tile.split(",")[side]))) as [number[], number[]];
+  const from = (numbers: number[]): number => Math.max(0, (Math.min(...numbers) - 1) * TILE);
+  const [x, y] = [from(columns), from(rows)];
+  const width = Math.min(screen.width, (Math.max(...columns) + 2) * TILE) - x;
+  const height = Math.min(screen.height, (Math.max(...rows) + 2) * TILE) - y;
+  return tiles.size === 0 || width <= 0 || height <= 0 ? null : { x, y, width, height };
 }
 
 /** These squares and the ones that touch them. */

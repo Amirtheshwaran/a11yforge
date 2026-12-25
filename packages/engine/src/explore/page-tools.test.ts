@@ -54,13 +54,14 @@ describe("page tools", () => {
       <button data-n=""><span aria-hidden="true">×</span></button>
       <label>Email <input data-n="Email"></label>
       <span id="l1">Search</span><input aria-labelledby="l1" data-n="Search">
+      <iframe id="l2" title="Weather"></iframe><div role="dialog" aria-labelledby="l2" data-n="Weather"></div>
       <input placeholder="Your city" data-n="Your city">
       <input type="submit" data-n="Submit">
       <iframe title="Map" data-n="Map"></iframe>`);
     const names = await page.evaluate(() => Array.from(document.querySelectorAll("[data-n]"))
       .map((el) => [el.getAttribute("data-n"), window.__a11yforge.nameOf(el)]));
     for (const [expected, actual] of names) assert.equal(actual, expected);
-    assert.equal(names.length, 8);
+    assert.equal(names.length, 9);
   });
 
   it("keeps words apart where the page does, and only there", async () => {

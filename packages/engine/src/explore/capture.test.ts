@@ -24,6 +24,14 @@ describe("visual evidence at access boundaries", () => {
       }, 4_900);
       return;
     }
+    if (request.url === "/long") {
+      // Every look at a control takes long here, because something keeps changing at the other end of the screen.
+      response.writeHead(200, { "content-type": "text/html" });
+      response.end(`<!doctype html><html lang="en"><head><title>Long</title><style>a:focus { outline: none }</style></head><body><main><h1>Long</h1><p><a href="/sign-in">Next page</a></p>
+        <div style="columns:4">${Array.from({ length: 80 }, (_, index) => `<p><a href="#${index}">Link ${index + 1}</a></p>`).join("")}</div></main>
+        <div id="far" style="position:fixed;right:0;bottom:0;width:90px;height:60px"></div><script>let n = 0; setInterval(() => { n += 40; far.style.background = "hsl(" + n + " 80% 60%)"; }, 60);</script></body></html>`);
+      return;
+    }
     if (request.url === "/before-stall") {
       response.writeHead(200, { "content-type": "text/html", "content-security-policy": "script-src 'none'" });
       response.end('<!doctype html><html lang="en"><head><title>First page</title></head><body><main><h1>First page</h1><a href="/stalled">Next</a></main></body></html>');
@@ -40,13 +48,14 @@ describe("visual evidence at access boundaries", () => {
       response.end('<!doctype html><html lang="en"><head><title>Public page</title><script>Object.defineProperty(window, "axe", { value: {} })</script></head><body><main><h1>Public content</h1><a href="/second">Next page</a></main></body></html>');
       return;
     }
-    if (request.url === "/entry") {
-      response.writeHead(302, { location: "/sign-in" });
+    if (request.url === "/entry" || request.url === "/sent-on") {
+      response.writeHead(302, { location: request.url === "/entry" ? "/sign-in" : "/unavailable?token=12345" });
       response.end();
       return;
     }
-    response.writeHead(request.url === "/unavailable" ? 403 : 200, { "content-type": "text/html" });
-    response.end(request.url === "/unavailable"
+    const refused = request.url?.startsWith("/unavailable") === true;
+    response.writeHead(refused ? 403 : 200, { "content-type": "text/html" });
+    response.end(refused
       ? "<!doctype html><html><body><h1>Access unavailable</h1></body></html>"
       : '<!doctype html><html><body><h1>Sign in</h1><label>Password<input type="password"></label></body></html>');
   });
@@ -80,6 +89,10 @@ describe("visual evidence at access boundaries", () => {
       assert.ok(image.length > 1000);
     });
   }
+  it("names the address that was asked for, not where the site sent the browser", async () => {
+    const run = await runExploration({ runId: "sent-on", entryUrl: `${origin}/sent-on`, runsDir, allowPrivate: true, policy: { maxPages: 1 } });
+    assert.equal(run.limitations[0]?.message, whyUnavailable(403, `${origin}/sent-on`));
+  });
   it("explains an address that it does not open, without starting a browser", async () => {
     for (const [entryUrl, reason] of [["not a website", /^"not a website" is not a website address\.$/], [`${origin}/public`, /^127\.0\.0\.1 is not on the public internet/]] as const) {
       const run = await runExploration({ runId: "refused", entryUrl, runsDir, allowPrivate: false });
@@ -119,13 +132,23 @@ describe("visual evidence at access boundaries", () => {
     const run = await runExploration({ runId: "late", entryUrl: `${origin}/late`, runsDir, allowPrivate: true, policy: { maxPages: 1, maxDurationMs: 5_000 }, emit: (event) => events.push(event) });
     assert.equal(run.state, "COMPLETED");
     const limit = run.limitations.find(({ code }) => code === "time-budget-exceeded");
-    assert.match(limit?.message ?? "", /^The time ran out after 5 seconds, so this may be incomplete: /);
+    assert.match(limit?.message ?? "", /^There was not enough time to finish this page, so this may be incomplete: /);
     assert.equal(limit?.pageUrl, `${origin}/late`);
     const done = new Set(run.probeResults.map(({ probeId }) => probeId));
     const missing = ALL_PROBES.filter(({ id }) => !done.has(id));
     assert.ok(missing.length > 0);
     for (const { name } of missing) assert.ok(limit?.message.includes(name), `${name} in: ${limit?.message}`);
     assert.ok(!events.some(({ stage, status }) => (stage === "interacting" || stage === "scanning") && status === "passed"), "nothing was finished");
+  });
+  it("leaves time for the pages after a slow one", async () => {
+    const run = await runExploration({ runId: "slow-first", entryUrl: `${origin}/long`, runsDir, allowPrivate: true, policy: { maxPages: 2, maxDurationMs: 16_000 } });
+    assert.deepEqual(run.pagesVisited, [`${origin}/long`, `${origin}/sign-in`]);
+    assert.deepEqual(run.limitations.map(({ code, pageUrl }) => [code, pageUrl]), [["focus-not-judged", `${origin}/long`]]);
+    assert.ok(run.probeResults.some(({ probeId, pageUrl }) => probeId === "keyboard-traversal" && pageUrl.endsWith("/sign-in")), "the second page was checked");
+  });
+  it("gives a check more time the more pages it covers", async () => {
+    const limitFor = async (maxPages: number): Promise<number> => (await runExploration({ runId: `limit-${maxPages}`, entryUrl: `${origin}/sign-in`, runsDir, allowPrivate: true, policy: { maxPages } })).target.policy.maxDurationMs / 60_000;
+    assert.deepEqual(await Promise.all([1, 3, 25].map(limitFor)), [2, 4, 10]);
   });
   it("retains visible partial content on navigation timeout without claiming it was tested", async () => {
     const run = await runExploration({ runId: "partial-navigation", entryUrl: `${origin}/partial`, runsDir, allowPrivate: true, policy: { maxPages: 1, navigationTimeoutMs: 1000 } });
