@@ -75,7 +75,7 @@ check("API health through the proxy", health?.status === "ok", JSON.stringify(he
 if (health === null) process.exit(1);
 check("runtime data directory is writable", health.dataDirWritable === true);
 
-for (const path of ["/", "/console", "/connect"]) {
+for (const path of ["/", "/console", "/explore/example"]) {
   const res = await request(`${baseUrl}${path}`);
   check(`page ${path}`, res.ok, String(res.status));
 }
@@ -91,8 +91,12 @@ for (const target of ["http://127.0.0.1:3001/health", "http://169.254.169.254/la
   const res = await postJson(`${api}/explorations`, { url: target });
   check(`private target refused: ${target}`, res.status === 400, String(res.status));
 }
-const localPath = await postJson(`${api}/sources/connect`, { localPath: "/etc" });
-check("server file paths refused for source connection", localPath.status === 403, String(localPath.status));
+for (const address of ["/etc", "file:///etc", "https://localhost/a/b"]) {
+  const res = await postJson(`${api}/explorations/example/source`, { address });
+  check(`not a public repository, so refused: ${address}`, res.status === 400, String(res.status));
+}
+const exampleCode = JSON.parse((await request(`${api}/explorations/example/source`)).body);
+check("the example shows its problems in the code", exampleCode.report?.problems.length > 0, exampleCode.state);
 
 if (health.modelConfigured === false) {
   const live = await request(`${api}/runs`, { method: "POST" });

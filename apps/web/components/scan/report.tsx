@@ -3,14 +3,17 @@
 import { Check, ChevronDown, Download, Minus } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import type { ExplorationRun, Topic } from "@a11yforge/shared";
+import type { ExplorationRun, SourceReport, Topic } from "@a11yforge/shared";
+import { download } from "../../lib/download";
 import { fixListNameOf, fixListOf } from "../../lib/fix-list";
 import { checksOf, limitsOf, pageNameOf, placesOf, TOPIC_NAMES, type Problem } from "../../lib/problems";
+import { CodePanel } from "./code-panel";
 import { CopyButton } from "./copy-button";
 import { FixDetails } from "./fix-details";
 import { FixStatus } from "./fix-status";
+import type { KnownSource } from "./use-source";
 
-function ProblemItem({ run, problem, open, onToggle }: { run: ExplorationRun; problem: Problem; open: boolean; onToggle: () => void }): React.JSX.Element {
+function ProblemItem({ run, problem, report, open, onToggle }: { run: ExplorationRun; problem: Problem; report: SourceReport | null; open: boolean; onToggle: () => void }): React.JSX.Element {
   const id = `problem-${problem.id}`;
   return <li id={id} className="problem" data-open={open}>
     <div className="problem-head">
@@ -19,21 +22,13 @@ function ProblemItem({ run, problem, open, onToggle }: { run: ExplorationRun; pr
       <ChevronDown aria-hidden="true" />
       <p className="problem-meta">{placesOf(problem)}</p>
     </div>
-    <div id={`${id}-details`} className="problem-details" hidden={!open}>{open && <FixDetails run={run} problem={problem} heading="h4" />}</div>
+    <div id={`${id}-details`} className="problem-details" hidden={!open}>{open && <FixDetails run={run} problem={problem} report={report} heading="h4" />}</div>
   </li>;
 }
 
-function download(name: string, text: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 /** Every problem with its fix, what was checked, and what was not. */
-export function Report({ run, problems }: { run: ExplorationRun; problems: Problem[] }): React.JSX.Element {
+export function Report({ run, problems, known }: { run: ExplorationRun; problems: Problem[]; known: KnownSource }): React.JSX.Element {
+  const report = known.source?.report ?? null;
   const [topic, setTopic] = useState<Topic | null>(null);
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(problems.slice(0, 1).map(({ id }) => id)));
   const section = useRef<HTMLElement>(null);
@@ -57,7 +52,7 @@ export function Report({ run, problems }: { run: ExplorationRun; problems: Probl
     if (!next.delete(id)) next.add(id);
     return next;
   });
-  const listOf = (items: Problem[]): React.JSX.Element => <ol className="problems">{items.map((problem) => <ProblemItem key={problem.id} run={run} problem={problem} open={open.has(problem.id)} onToggle={() => toggle(problem.id)} />)}</ol>;
+  const listOf = (items: Problem[]): React.JSX.Element => <ol className="problems">{items.map((problem) => <ProblemItem key={problem.id} run={run} problem={problem} report={report} open={open.has(problem.id)} onToggle={() => toggle(problem.id)} />)}</ol>;
 
   return <section ref={section} id="fixes" className="report" aria-labelledby="fixes-title">
     {problems.length > 0 && <>
@@ -67,10 +62,11 @@ export function Report({ run, problems }: { run: ExplorationRun; problems: Probl
           <p>Work through these one by one, or hand the whole list to a developer or a coding assistant.</p>
         </div>
         <div className="report-actions">
-          <CopyButton className="solid-button" text={() => fixListOf(run, problems)} label="Copy the whole list" />
-          <button type="button" className="quiet-button" onClick={() => download(fixListNameOf(run), fixListOf(run, problems))}><Download aria-hidden="true" />Download it</button>
+          <CopyButton className="solid-button" text={() => fixListOf(run, problems, report)} label="Copy the whole list" />
+          <button type="button" className="quiet-button" onClick={() => download(fixListNameOf(run), fixListOf(run, problems, report), "text/markdown")}><Download aria-hidden="true" />Download it</button>
         </div>
       </header>
+      <CodePanel run={run} {...known} />
       {topics.length > 1 && <div className="report-topics" role="group" aria-label="Show only">
         <button type="button" aria-pressed={topic === null} onClick={() => setTopic(null)}>Everything <span>{problems.length}</span></button>
         {topics.map((name) => <button key={name} type="button" aria-pressed={topic === name} onClick={() => setTopic(name)}>{TOPIC_NAMES[name]} <span>{problems.filter((problem) => problem.topic === name).length}</span></button>)}

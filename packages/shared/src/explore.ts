@@ -157,12 +157,27 @@ export const AnnouncementSchema = z.object({ role: z.string(), name: z.string() 
 
 export type Announcement = z.infer<typeof AnnouncementSchema>;
 
+/** What is around an element on the page. It helps to find the element in the source code. */
+export const SurroundingsSchema = z.object({
+  /** The words in it. Null when they are many. */
+  text: z.string().nullable(),
+  /** The last words before it, and the first after it. */
+  before: z.string(),
+  after: z.string(),
+  /** The opening tags of what it is in, nearest first. */
+  inside: z.array(z.string()),
+});
+
+export type Surroundings = z.infer<typeof SurroundingsSchema>;
+
 /** One change to the page, shown as it is now and as it should be. */
 export const FixEditSchema = z.object({
   /** The element or style rule that changes. */
   selector: z.string(),
   before: z.string(),
   after: z.string(),
+  /** Null for a change to the styles. */
+  around: SurroundingsSchema.nullable().default(null),
   /** Words this change adds and where they came from. A guess needs a person to check it. */
   words: z.object({ text: z.string(), from: z.string(), guessed: z.boolean() }).nullable().default(null),
   /** What screen readers were told about the element before and after the change, when that differs. */

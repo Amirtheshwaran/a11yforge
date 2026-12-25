@@ -1,7 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import { ForgeNav } from "@/components/forge-nav";
-import { STATIC_DEMO } from "@/lib/site";
 import "./globals.css";
 import "./spatial.css";
 import "./tour.css";
@@ -34,7 +33,6 @@ export default function RootLayout({
             <span className="forge-foot-links">
               <Link href="/explore/example">A finished check</Link>
               <Link href="/console">Recorded AI repair</Link>
-              {!STATIC_DEMO && <Link href="/connect">Find a problem in your code</Link>}
               <a href="https://github.com/Amirtheshwaran/a11yforge">GitHub</a>
             </span>
           </div>

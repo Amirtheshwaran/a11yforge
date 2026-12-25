@@ -109,6 +109,8 @@ export interface ValidatedTarget {
   normalizedUrl: string;
   origin: string;
   hostname: string;
+  /** What the hostname led to, when that was looked up. */
+  addresses: string[];
 }
 
 export interface ValidateTargetOptions {
@@ -165,11 +167,11 @@ export async function validateTargetUrl(
         "That address points to a private or non-routable network, which cannot be tested on this server.",
       );
     }
-    return { normalizedUrl, origin, hostname };
+    return { normalizedUrl, origin, hostname, addresses: [] };
   }
 
   if (!resolveDns) {
-    return { normalizedUrl, origin, hostname };
+    return { normalizedUrl, origin, hostname, addresses: [] };
   }
 
   let addresses: string[];
@@ -196,7 +198,7 @@ export async function validateTargetUrl(
       "That address resolves to a private or internal network, which cannot be tested on this server.",
     );
   }
-  return { normalizedUrl, origin, hostname };
+  return { normalizedUrl, origin, hostname, addresses };
 }
 
 /**

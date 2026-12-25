@@ -1,0 +1,127 @@
+{
+  "repository": "Amirtheshwaran/a11yforge",
+  "revision": "777788b8ab1a12563164556c0802fe7c755213b4",
+  "files": 252,
+  "complete": true,
+  "problems": [
+    {
+      "problem": "button-name",
+      "missing": 0,
+      "places": [
+        {
+          "file": "fixtures/broken-shop/src/App.tsx",
+          "line": 47,
+          "code": "<button\n              type=\"button\"\n              className=\"quantity-decrement\"\n              onClick={() => setQuantity((q) => Math.max(1, q - 1))}\n            >",
+          "changed": "<button\n              type=\"button\"\n              className=\"quantity-decrement\"\n              onClick={() => setQuantity((q) => Math.max(1, q - 1))}\n              aria-label=\"Decrease quantity\"\n            >",
+          "note": "",
+          "sure": true,
+          "words": {
+            "text": "Decrease quantity",
+            "from": "its class name in the code (quantity-decrement)",
+            "guessed": true
+          },
+          "url": "https://github.com/Amirtheshwaran/a11yforge/blob/777788b8ab1a12563164556c0802fe7c755213b4/fixtures/broken-shop/src/App.tsx#L47"
+        }
+      ]
+    },
+    {
+      "problem": "color-contrast",
+      "missing": 0,
+      "places": [
+        {
+          "file": "fixtures/broken-shop/src/styles.css",
+          "line": 78,
+          "code": ".fine-print {\n  color: #999999;\n  font-size: 14px;\n}",
+          "changed": ".fine-print {\n  color: #767676;\n  font-size: 14px;\n}",
+          "note": "",
+          "sure": true,
+          "words": null,
+          "url": "https://github.com/Amirtheshwaran/a11yforge/blob/777788b8ab1a12563164556c0802fe7c755213b4/fixtures/broken-shop/src/styles.css#L78"
+        }
+      ]
+    },
+    {
+      "problem": "image-alt",
+      "missing": 0,
+      "places": [
+        {
+          "file": "fixtures/broken-shop/src/App.tsx",
+          "line": 35,
+          "code": "<img className=\"product-image\" src=\"/product.svg\" />",
+          "changed": "<img className=\"product-image\" src=\"/product.svg\" alt=\"Everyday Ceramic Mug\" />",
+          "note": "",
+          "sure": true,
+          "words": {
+            "text": "Everyday Ceramic Mug",
+            "from": "the page's title",
+            "guessed": true
+          },
+          "url": "https://github.com/Amirtheshwaran/a11yforge/blob/777788b8ab1a12563164556c0802fe7c755213b4/fixtures/broken-shop/src/App.tsx#L35"
+        }
+      ]
+    },
+    {
+      "problem": "label",
+      "missing": 0,
+      "places": [
+        {
+          "file": "fixtures/broken-shop/src/App.tsx",
+          "line": 89,
+          "code": "<div className=\"field-label-text\">",
+          "changed": "<div className=\"field-label-text\" id=\"email-label\">",
+          "note": "",
+          "sure": true,
+          "words": null,
+          "url": "https://github.com/Amirtheshwaran/a11yforge/blob/777788b8ab1a12563164556c0802fe7c755213b4/fixtures/broken-shop/src/App.tsx#L89"
+        },
+        {
+          "file": "fixtures/broken-shop/src/App.tsx",
+          "line": 94,
+          "code": "<input\n              id=\"email\"\n              name=\"email\"\n              type=\"email\"\n              autoComplete=\"email\"\n            />",
+          "changed": "<input\n              id=\"email\"\n              name=\"email\"\n              type=\"email\"\n              autoComplete=\"email\"\n              aria-labelledby=\"email-label\"\n            />",
+          "note": "",
+          "sure": true,
+          "words": {
+            "text": "Email",
+            "from": "the words next to it",
+            "guessed": false
+          },
+          "url": "https://github.com/Amirtheshwaran/a11yforge/blob/777788b8ab1a12563164556c0802fe7c755213b4/fixtures/broken-shop/src/App.tsx#L94"
+        }
+      ]
+    },
+    {
+      "problem": "dialog-focus-escape",
+      "missing": 0,
+      "places": [
+        {
+          "file": "fixtures/broken-shop/src/App.tsx",
+          "line": 129,
+          "code": "<div\n                role=\"dialog\"\n                aria-modal=\"true\"\n                aria-labelledby=\"checkout-modal-title\"\n                data-testid=\"checkout-modal\"\n                id=\"checkout-modal\"\n                className=\"checkout-modal\"\n              >",
+          "changed": null,
+          "note": "",
+          "sure": true,
+          "words": null,
+          "url": "https://github.com/Amirtheshwaran/a11yforge/blob/777788b8ab1a12563164556c0802fe7c755213b4/fixtures/broken-shop/src/App.tsx#L129"
+        }
+      ]
+    },
+    {
+      "problem": "dialog-focus-lost",
+      "missing": 0,
+      "places": [
+        {
+          "file": "fixtures/broken-shop/src/App.tsx",
+          "line": 129,
+          "code": "<div\n                role=\"dialog\"\n                aria-modal=\"true\"\n                aria-labelledby=\"checkout-modal-title\"\n                data-testid=\"checkout-modal\"\n                id=\"checkout-modal\"\n                className=\"checkout-modal\"\n              >",
+          "changed": null,
+          "note": "",
+          "sure": true,
+          "words": null,
+          "url": "https://github.com/Amirtheshwaran/a11yforge/blob/777788b8ab1a12563164556c0802fe7c755213b4/fixtures/broken-shop/src/App.tsx#L129"
+        }
+      ]
+    }
+  ],
+  "patch": "Accessibility fixes for http://127.0.0.1:3002/, from the A11yForge scan of 2026-12-25.\nEach change was tried on the live page in a real browser, and passed the check that had failed.\nThis code was not built or run with them, so review them like any other change.\nTo make the changes, run this in the folder of the project: git apply <this file>\n\nCheck these words first. They are guesses:\n* fixtures/broken-shop/src/App.tsx, line 47: \"Decrease quantity\", because of its class name in the code (quantity-decrement)\n* fixtures/broken-shop/src/App.tsx, line 35: \"Everyday Ceramic Mug\", because of the page's title\n\n--- a/fixtures/broken-shop/src/App.tsx\n+++ b/fixtures/broken-shop/src/App.tsx\n@@ -32,7 +32,7 @@\n         <h1>Everyday Ceramic Mug</h1>\n \n         {/* DEFECT B (image-alt): product image with no alt attribute at all. */}\n-        <img className=\"product-image\" src=\"/product.svg\" />\n+        <img className=\"product-image\" src=\"/product.svg\" alt=\"Everyday Ceramic Mug\" />\n \n         <p className=\"price\">$18.00</p>\n \n@@ -48,6 +48,7 @@\n               type=\"button\"\n               className=\"quantity-decrement\"\n               onClick={() => setQuantity((q) => Math.max(1, q - 1))}\n+              aria-label=\"Decrease quantity\"\n             >\n               <svg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" aria-hidden=\"true\">\n                 <rect x=\"2\" y=\"7\" width=\"12\" height=\"2\" fill=\"currentColor\" />\n@@ -86,7 +87,7 @@\n              * <label>, so the input has no programmatically associated label.\n              * The Full name field above is intentionally correct for contrast.\n              */}\n-            <div className=\"field-label-text\">Email</div>\n+            <div className=\"field-label-text\" id=\"email-label\">Email</div>\n             {/*\n              * No placeholder here either: axe-core accepts a non-empty\n              * placeholder as a label, so one would mask defect C.\n@@ -96,6 +97,7 @@\n               name=\"email\"\n               type=\"email\"\n               autoComplete=\"email\"\n+              aria-labelledby=\"email-label\"\n             />\n           </div>\n           {/*\n--- a/fixtures/broken-shop/src/styles.css\n+++ b/fixtures/broken-shop/src/styles.css\n@@ -76,7 +76,7 @@\n \n /* DEFECT D: intentionally low contrast (~2.85:1 on white). Do not darken. */\n .fine-print {\n-  color: #999999;\n+  color: #767676;\n   font-size: 14px;\n }\n \n"
+}

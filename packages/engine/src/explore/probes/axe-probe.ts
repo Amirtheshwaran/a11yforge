@@ -57,10 +57,18 @@ export const axeProbe: AccessibilityProbe = {
     const trace = newTraceRecorder(ctx.pageUrl);
     trace.record("axe-scan-started", "Running automated accessibility checks in the page.");
     await loadAxe(page);
-    const axeResults = await page.evaluate(
-      (timeout) => (window as unknown as AxeWindow).axe.run(document, { timeout, frameWaitTime: 5000 }),
-      30_000,
-    );
+    const axeResults = await page.evaluate(async (timeout) => {
+      const results = await (window as unknown as AxeWindow).axe.run(document, { timeout, frameWaitTime: 5000 });
+      const { find, isFalseAlarm } = window.__a11yforge;
+      const violations = results.violations.map((violation) => ({
+        ...violation,
+        nodes: violation.nodes.filter(({ target }) => {
+          const el = find(target.flat().map(String).join(" >>> "));
+          return el === null || !isFalseAlarm(violation.id, el);
+        }),
+      }));
+      return { ...results, violations: violations.filter(({ nodes }) => nodes.length > 0) };
+    }, 30_000);
     trace.record("axe-scan-finished", `${axeResults.violations.length} rules reported a problem.`);
     const scan = normalizeAxeResults({
       axeResults, pageUrl: ctx.pageUrl, scanId: `${ctx.targetId}-axe`, startedAt, completedAt: new Date().toISOString(),
@@ -128,7 +136,7 @@ export const axeProbe: AccessibilityProbe = {
           summary: `${finding.help} — ${finding.selector || "page"}`,
           data: {
             ruleId: finding.ruleId, impact: finding.impact, tags: finding.tags, help: finding.help, helpUrl: finding.helpUrl,
-            selector: finding.selector, html: finding.html, failureSummary: finding.failureSummary,
+            selector: finding.selector, html: element?.html ?? finding.html, around: element?.around ?? null, failureSummary: finding.failureSummary,
             box: element?.box ?? null, boxLabel: element?.label ?? "",
             screenshot: shotOf.get(finding.selector) ?? screenshot,
           },

@@ -5,7 +5,7 @@
     "entryUrl": "http://127.0.0.1:3002/",
     "normalizedUrl": "http://127.0.0.1:3002/",
     "origin": "http://127.0.0.1:3002",
-    "createdAt": "2026-12-25T06:40:02.127Z",
+    "createdAt": "2026-12-25T07:50:24.371Z",
     "policy": {
       "maxPages": 1,
       "maxDurationMs": 120000,
@@ -108,7 +108,18 @@
             "help": "Buttons must have discernible text",
             "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/button-name?application=axeAPI",
             "selector": ".quantity-decrement",
-            "html": "<button type=\"button\" class=\"quantity-decrement\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" aria-hidden=\"true\"><rect x=\"2\" y=\"7\" width=\"12\" height=\"2\" fill=\"currentColor\"></rect></svg></button>",
+            "html": "<button type=\"button\" class=\"quantity-decrement\">",
+            "around": {
+              "text": "",
+              "before": "Broken Shop Everyday Ceramic Mug $18.00 Quantity",
+              "after": "1 Checkout Full name Email Shipping is calculated at checkou",
+              "inside": [
+                "<div class=\"quantity-row\">",
+                "<main class=\"content\">",
+                "<div class=\"page\">",
+                "<div id=\"root\">"
+              ]
+            },
             "failureSummary": "Fix any of the following:\n  Element does not have inner text that is visible to screen readers\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute\n  Element does not have an implicit (wrapped) <label>\n  Element does not have an explicit <label>\n  Element's default semantics were not overridden with role=\"none\" or role=\"presentation\"",
             "box": {
               "x": 360,
@@ -144,7 +155,17 @@
             "help": "Elements must meet minimum color contrast ratio thresholds",
             "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
             "selector": ".fine-print",
-            "html": "<p class=\"fine-print\">Shipping is calculated at checkout and may take up to 10 days.</p>",
+            "html": "<p class=\"fine-print\">",
+            "around": {
+              "text": "Shipping is calculated at checkout and may take up to 10 days.",
+              "before": "ryday Ceramic Mug $18.00 Quantity 1 Checkout Full name Email",
+              "after": "Place order Proceed to checkout Shipping info Help",
+              "inside": [
+                "<main class=\"content\">",
+                "<div class=\"page\">",
+                "<div id=\"root\">"
+              ]
+            },
             "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 2.84 (foreground color: #999999, background color: #ffffff, font size: 10.5pt (14px), font weight: normal). Expected contrast ratio of 4.5:1",
             "box": {
               "x": 360,
@@ -184,6 +205,16 @@
             "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/image-alt?application=axeAPI",
             "selector": "img",
             "html": "<img class=\"product-image\" src=\"/product.svg\">",
+            "around": {
+              "text": "",
+              "before": "Broken Shop Everyday Ceramic Mug",
+              "after": "$18.00 Quantity 1 Checkout Full name Email Shipping is calcu",
+              "inside": [
+                "<main class=\"content\">",
+                "<div class=\"page\">",
+                "<div id=\"root\">"
+              ]
+            },
             "failureSummary": "Fix any of the following:\n  Element does not have an alt attribute\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute\n  Element's default semantics were not overridden with role=\"none\" or role=\"presentation\"",
             "box": {
               "x": 360,
@@ -221,7 +252,18 @@
             "help": "Form elements must have labels",
             "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/label?application=axeAPI",
             "selector": "#email",
-            "html": "<input id=\"email\" autocomplete=\"email\" type=\"email\" name=\"email\" style=\"\">",
+            "html": "<input id=\"email\" autocomplete=\"email\" type=\"email\" name=\"email\">",
+            "around": {
+              "text": "",
+              "before": "ryday Ceramic Mug $18.00 Quantity 1 Checkout Full name Email",
+              "after": "Shipping is calculated at checkout and may take up to 10 day",
+              "inside": [
+                "<div class=\"field\">",
+                "<main class=\"content\">",
+                "<div class=\"page\">",
+                "<div id=\"root\">"
+              ]
+            },
             "failureSummary": "Fix any of the following:\n  Element does not have an implicit (wrapped) <label>\n  Element does not have an explicit <label>\n  aria-label attribute does not exist or is empty\n  aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty\n  Element has no title attribute\n  Element has no placeholder attribute\n  Element's default semantics were not overridden with role=\"none\" or role=\"presentation\"",
             "box": {
               "x": 360,
@@ -243,14 +285,14 @@
           "action": "axe-scan-started",
           "detail": "Running automated accessibility checks in the page.",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T06:40:03.386Z"
+          "timestamp": "2026-12-25T07:50:25.360Z"
         },
         {
           "seq": 1,
           "action": "axe-scan-finished",
           "detail": "4 rules reported a problem.",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T06:40:03.594Z"
+          "timestamp": "2026-12-25T07:50:25.560Z"
         }
       ],
       "screenshots": [
@@ -258,8 +300,8 @@
         "screenshot-2.png"
       ],
       "standardReferences": [],
-      "startedAt": "2026-12-25T06:40:03.386Z",
-      "completedAt": "2026-12-25T06:40:03.692Z"
+      "startedAt": "2026-12-25T07:50:25.360Z",
+      "completedAt": "2026-12-25T07:50:25.642Z"
     },
     {
       "probeId": "keyboard-reach",
@@ -273,8 +315,8 @@
       "actionTrace": [],
       "screenshots": [],
       "standardReferences": [],
-      "startedAt": "2026-12-25T06:40:03.695Z",
-      "completedAt": "2026-12-25T06:40:03.696Z"
+      "startedAt": "2026-12-25T07:50:25.645Z",
+      "completedAt": "2026-12-25T07:50:25.647Z"
     },
     {
       "probeId": "keyboard-traversal",
@@ -291,69 +333,69 @@
           "action": "tab-step",
           "detail": "Focus moved to unnamed button.",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T06:40:03.726Z"
+          "timestamp": "2026-12-25T07:50:25.675Z"
         },
         {
           "seq": 1,
           "action": "tab-step",
           "detail": "Focus moved to button \"Increase quantity\".",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T06:40:03.752Z"
+          "timestamp": "2026-12-25T07:50:25.703Z"
         },
         {
           "seq": 2,
           "action": "tab-step",
           "detail": "Focus moved to field \"Full name\".",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T06:40:03.780Z"
+          "timestamp": "2026-12-25T07:50:25.731Z"
         },
         {
           "seq": 3,
           "action": "tab-step",
           "detail": "Focus moved to unnamed field.",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T06:40:03.806Z"
+          "timestamp": "2026-12-25T07:50:25.758Z"
         },
         {
           "seq": 4,
           "action": "tab-step",
           "detail": "Focus moved to button \"Place order\".",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T06:40:03.832Z"
+          "timestamp": "2026-12-25T07:50:25.785Z"
         },
         {
           "seq": 5,
           "action": "tab-step",
           "detail": "Focus moved to button \"Proceed to checkout\".",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T06:40:03.857Z"
+          "timestamp": "2026-12-25T07:50:25.812Z"
         },
         {
           "seq": 6,
           "action": "tab-step",
           "detail": "Focus moved to link \"Shipping info\".",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T06:40:03.884Z"
+          "timestamp": "2026-12-25T07:50:25.838Z"
         },
         {
           "seq": 7,
           "action": "tab-step",
           "detail": "Focus moved to link \"Help\".",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T06:40:03.910Z"
+          "timestamp": "2026-12-25T07:50:25.865Z"
         },
         {
           "seq": 8,
           "action": "reached-end",
           "detail": "Focus moved past the last control and out of the page.",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T06:40:03.935Z"
+          "timestamp": "2026-12-25T07:50:25.891Z"
         }
       ],
       "screenshots": [],
       "standardReferences": [],
-      "startedAt": "2026-12-25T06:40:03.697Z",
-      "completedAt": "2026-12-25T06:40:03.935Z"
+      "startedAt": "2026-12-25T07:50:25.647Z",
+      "completedAt": "2026-12-25T07:50:25.891Z"
     },
     {
       "probeId": "dialog-behavior",
@@ -373,6 +415,17 @@
             "name": "Email for receipt",
             "boxLabel": "field \"Email for receipt\"",
             "html": "<input id=\"checkout-modal-email\" autocomplete=\"email\" type=\"email\" name=\"checkout-modal-email\">",
+            "around": {
+              "text": "",
+              "before": "e order Proceed to checkout Checkout Close Email for receipt",
+              "after": "Continue Shipping info Help",
+              "inside": [
+                "<div class=\"field\">",
+                "<div id=\"checkout-modal\" class=\"checkout-modal\">",
+                "<div class=\"modal-overlay\">",
+                "<main class=\"content\">"
+              ]
+            },
             "box": {
               "x": 480,
               "y": 393.40625,
@@ -385,7 +438,19 @@
             "screenshot": "screenshot-3.png",
             "dialog": {
               "selector": "#checkout-modal",
-              "name": "Checkout"
+              "name": "Checkout",
+              "html": "<div role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"checkout-modal-title\" data-testid=\"checkout-modal\" id=\"checkout-modal\" class=\"checkout-modal\">",
+              "around": {
+                "text": "Checkout Close Email for receipt Continue",
+                "before": " and may take up to 10 days. Place order Proceed to checkout",
+                "after": "Shipping info Help",
+                "inside": [
+                  "<div class=\"modal-overlay\">",
+                  "<main class=\"content\">",
+                  "<div class=\"page\">",
+                  "<div id=\"root\">"
+                ]
+              }
             },
             "opener": {
               "selector": "#root > div > main > section:nth-of-type(2) > button:nth-of-type(2)",
@@ -403,6 +468,17 @@
             "name": "Continue",
             "boxLabel": "button \"Continue\"",
             "html": "<button type=\"button\" id=\"checkout-modal-continue\" class=\"checkout-modal-continue\">",
+            "around": {
+              "text": "Continue",
+              "before": "e order Proceed to checkout Checkout Close Email for receipt",
+              "after": "Shipping info Help",
+              "inside": [
+                "<div id=\"checkout-modal\" class=\"checkout-modal\">",
+                "<div class=\"modal-overlay\">",
+                "<main class=\"content\">",
+                "<div class=\"page\">"
+              ]
+            },
             "box": {
               "x": 480,
               "y": 461.40625,
@@ -415,7 +491,19 @@
             "screenshot": "screenshot-3.png",
             "dialog": {
               "selector": "#checkout-modal",
-              "name": "Checkout"
+              "name": "Checkout",
+              "html": "<div role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"checkout-modal-title\" data-testid=\"checkout-modal\" id=\"checkout-modal\" class=\"checkout-modal\">",
+              "around": {
+                "text": "Checkout Close Email for receipt Continue",
+                "before": " and may take up to 10 days. Place order Proceed to checkout",
+                "after": "Shipping info Help",
+                "inside": [
+                  "<div class=\"modal-overlay\">",
+                  "<main class=\"content\">",
+                  "<div class=\"page\">",
+                  "<div id=\"root\">"
+                ]
+              }
             },
             "opener": {
               "selector": "#root > div > main > section:nth-of-type(2) > button:nth-of-type(2)",
@@ -433,6 +521,16 @@
             "name": "Shipping info",
             "boxLabel": "link \"Shipping info\"",
             "html": "<a id=\"background-control\" href=\"#shipping-info\">",
+            "around": {
+              "text": "Shipping info",
+              "before": "roceed to checkout Checkout Close Email for receipt Continue",
+              "after": "Help",
+              "inside": [
+                "<footer class=\"site-footer\">",
+                "<div class=\"page\">",
+                "<div id=\"root\">"
+              ]
+            },
             "box": {
               "x": 360,
               "y": 668.15625,
@@ -445,7 +543,19 @@
             "screenshot": "screenshot-3.png",
             "dialog": {
               "selector": "#checkout-modal",
-              "name": "Checkout"
+              "name": "Checkout",
+              "html": "<div role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"checkout-modal-title\" data-testid=\"checkout-modal\" id=\"checkout-modal\" class=\"checkout-modal\">",
+              "around": {
+                "text": "Checkout Close Email for receipt Continue",
+                "before": " and may take up to 10 days. Place order Proceed to checkout",
+                "after": "Shipping info Help",
+                "inside": [
+                  "<div class=\"modal-overlay\">",
+                  "<main class=\"content\">",
+                  "<div class=\"page\">",
+                  "<div id=\"root\">"
+                ]
+              }
             },
             "opener": {
               "selector": "#root > div > main > section:nth-of-type(2) > button:nth-of-type(2)",
@@ -461,21 +571,21 @@
           "action": "step",
           "detail": "Pressed Enter on button \"Proceed to checkout\", and the \"Checkout\" dialog opened.",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T06:40:05.687Z"
+          "timestamp": "2026-12-25T07:50:27.690Z"
         },
         {
           "seq": 1,
           "action": "step",
           "detail": "Pressed Tab through field \"Email for receipt\" and button \"Continue\".",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T06:40:05.687Z"
+          "timestamp": "2026-12-25T07:50:27.690Z"
         },
         {
           "seq": 2,
           "action": "step",
           "detail": "Pressed Tab again: focus moved to link \"Shipping info\", outside the dialog.",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T06:40:05.687Z"
+          "timestamp": "2026-12-25T07:50:27.690Z"
         }
       ],
       "screenshots": [
@@ -484,8 +594,8 @@
       "standardReferences": [
         "https://www.w3.org/WAI/WCAG22/Understanding/focus-order.html"
       ],
-      "startedAt": "2026-12-25T06:40:05.545Z",
-      "completedAt": "2026-12-25T06:40:05.687Z"
+      "startedAt": "2026-12-25T07:50:27.536Z",
+      "completedAt": "2026-12-25T07:50:27.691Z"
     },
     {
       "probeId": "dialog-behavior",
@@ -505,6 +615,16 @@
             "name": "Proceed to checkout",
             "boxLabel": "button \"Proceed to checkout\"",
             "html": "<button type=\"button\" class=\"proceed-to-checkout\">",
+            "around": {
+              "text": "Proceed to checkout",
+              "before": "lculated at checkout and may take up to 10 days. Place order",
+              "after": "Shipping info Help",
+              "inside": [
+                "<main class=\"content\">",
+                "<div class=\"page\">",
+                "<div id=\"root\">"
+              ]
+            },
             "box": {
               "x": 495.15625,
               "y": 577.15625,
@@ -517,7 +637,19 @@
             "screenshot": "screenshot-4.png",
             "dialog": {
               "selector": "#checkout-modal",
-              "name": "Checkout"
+              "name": "Checkout",
+              "html": "<div role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"checkout-modal-title\" data-testid=\"checkout-modal\" id=\"checkout-modal\" class=\"checkout-modal\">",
+              "around": {
+                "text": "Checkout Close Email for receipt Continue",
+                "before": " and may take up to 10 days. Place order Proceed to checkout",
+                "after": "Shipping info Help",
+                "inside": [
+                  "<div class=\"modal-overlay\">",
+                  "<main class=\"content\">",
+                  "<div class=\"page\">",
+                  "<div id=\"root\">"
+                ]
+              }
             },
             "opener": {
               "selector": "#root > div > main > section:nth-of-type(2) > button:nth-of-type(2)",
@@ -533,21 +665,21 @@
           "action": "step",
           "detail": "Pressed Enter on button \"Proceed to checkout\", and the \"Checkout\" dialog opened.",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T06:40:06.569Z"
+          "timestamp": "2026-12-25T07:50:28.576Z"
         },
         {
           "seq": 1,
           "action": "step",
           "detail": "Closed the dialog with button \"Close\".",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T06:40:06.569Z"
+          "timestamp": "2026-12-25T07:50:28.576Z"
         },
         {
           "seq": 2,
           "action": "step",
           "detail": "Looked for keyboard focus: no control had it.",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T06:40:06.569Z"
+          "timestamp": "2026-12-25T07:50:28.576Z"
         }
       ],
       "screenshots": [
@@ -556,8 +688,8 @@
       "standardReferences": [
         "https://www.w3.org/WAI/WCAG22/Understanding/focus-order.html"
       ],
-      "startedAt": "2026-12-25T06:40:05.545Z",
-      "completedAt": "2026-12-25T06:40:06.569Z"
+      "startedAt": "2026-12-25T07:50:27.536Z",
+      "completedAt": "2026-12-25T07:50:28.576Z"
     }
   ],
   "findings": [
@@ -609,6 +741,17 @@
             "selector": "#root > div > main > section:nth-of-type(1) > div > button:nth-of-type(1)",
             "before": "<button type=\"button\" class=\"quantity-decrement\">",
             "after": "<button type=\"button\" class=\"quantity-decrement\" aria-label=\"Decrease quantity\">",
+            "around": {
+              "text": "",
+              "before": "Broken Shop Everyday Ceramic Mug $18.00 Quantity",
+              "after": "1 Checkout Full name Email Shipping is calculated at checkou",
+              "inside": [
+                "<div class=\"quantity-row\">",
+                "<main class=\"content\">",
+                "<div class=\"page\">",
+                "<div id=\"root\">"
+              ]
+            },
             "words": {
               "text": "Decrease quantity",
               "from": "its class name in the code (quantity-decrement)",
@@ -687,6 +830,7 @@
             "selector": ".fine-print",
             "before": ".fine-print { color: #999; }",
             "after": ".fine-print { color: #767676; }",
+            "around": null,
             "words": null,
             "heard": null
           }
@@ -754,6 +898,16 @@
             "selector": "#root > div > main > img",
             "before": "<img class=\"product-image\" src=\"/product.svg\">",
             "after": "<img class=\"product-image\" src=\"/product.svg\" alt=\"Everyday Ceramic Mug\">",
+            "around": {
+              "text": "",
+              "before": "Broken Shop Everyday Ceramic Mug",
+              "after": "$18.00 Quantity 1 Checkout Full name Email Shipping is calcu",
+              "inside": [
+                "<main class=\"content\">",
+                "<div class=\"page\">",
+                "<div id=\"root\">"
+              ]
+            },
             "words": {
               "text": "Everyday Ceramic Mug",
               "from": "the page's title",
@@ -832,6 +986,17 @@
             "selector": "#email-label",
             "before": "<div class=\"field-label-text\">",
             "after": "<div class=\"field-label-text\" id=\"email-label\">",
+            "around": {
+              "text": "Email",
+              "before": "op Everyday Ceramic Mug $18.00 Quantity 1 Checkout Full name",
+              "after": "Shipping is calculated at checkout and may take up to 10 day",
+              "inside": [
+                "<div class=\"field\">",
+                "<main class=\"content\">",
+                "<div class=\"page\">",
+                "<div id=\"root\">"
+              ]
+            },
             "words": null,
             "heard": null
           },
@@ -839,6 +1004,17 @@
             "selector": "#email",
             "before": "<input id=\"email\" autocomplete=\"email\" type=\"email\" name=\"email\">",
             "after": "<input id=\"email\" autocomplete=\"email\" type=\"email\" name=\"email\" aria-labelledby=\"email-label\">",
+            "around": {
+              "text": "",
+              "before": "ryday Ceramic Mug $18.00 Quantity 1 Checkout Full name Email",
+              "after": "Shipping is calculated at checkout and may take up to 10 day",
+              "inside": [
+                "<div class=\"field\">",
+                "<main class=\"content\">",
+                "<div class=\"page\">",
+                "<div id=\"root\">"
+              ]
+            },
             "words": {
               "text": "Email",
               "from": "the words next to it",
@@ -1014,8 +1190,8 @@
     "screenshot-3.png",
     "screenshot-4.png"
   ],
-  "startedAt": "2026-12-25T06:40:02.127Z",
-  "finishedAt": "2026-12-25T06:40:10.775Z",
+  "startedAt": "2026-12-25T07:50:24.371Z",
+  "finishedAt": "2026-12-25T07:50:32.877Z",
   "error": null,
   "pageCaptures": [
     {

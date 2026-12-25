@@ -5,8 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
- * Anti-coupling coverage for Phase 9 generic source-connection modules
- * (ABSOLUTE ANTI-HARDCODING RULE).
+ * Keeps the code that reads a website's source free of special cases.
  *
  * Production source/repository/repair modules must contain ZERO knowledge
  * of the controlled fixture: no fixture identifiers, routes, accessible
@@ -48,19 +47,10 @@ const FORBIDDEN_PATTERNS: RegExp[] = [
   /brokenShop/i,
 ];
 
-/** Generic production modules under the anti-hardcoding rule. */
+/** Everything that reads the code of a website, and what it is reached through. */
+const SOURCE_DIR = "packages/engine/src/source";
 const SCAN_TARGETS = [
-  "packages/engine/src/source/git-url.ts",
-  "packages/engine/src/source/paths.ts",
-  "packages/engine/src/source/acquire.ts",
-  "packages/engine/src/source/inventory.ts",
-  "packages/engine/src/source/evidence-terms.ts",
-  "packages/engine/src/source/term-weight.ts",
-  "packages/engine/src/source/rank.ts",
-  "packages/engine/src/source/context.ts",
-  "packages/engine/src/source/exec-profile.ts",
-  "packages/engine/src/source/connect.ts",
-  "packages/engine/src/repair-cli.ts",
+  ...(await readdir(join(REPO_ROOT, SOURCE_DIR))).filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts")).map((file) => `${SOURCE_DIR}/${file}`),
   "packages/shared/src/source.ts",
   "apps/api/src/sources.ts",
 ];

@@ -351,7 +351,7 @@ export async function fixRules(ctx: FixContext): Promise<RuleFixes> {
     const edits: FixEdit[] = [
       ...new Map(shown.flatMap(({ id, edits: changed }) => withAnnouncement(changed, heardBefore.get(id), heardAfter.get(id))).map((edit) => [`${edit.selector} ${edit.after}`, edit])).values(),
       ...ownStyles.map((style) => ({
-        selector: style.selector, before: style.replaces ? `${style.selector} { ${style.was}; }` : "", after: `${style.selector} { ${style.declaration}; }`, words: null, heard: null,
+        selector: style.selector, before: style.replaces ? `${style.selector} { ${style.was}; }` : "", after: `${style.selector} { ${style.declaration}; }`, around: null, words: null, heard: null,
       })),
     ].slice(0, MAX_EDITS);
     const source = ownStyles.find((style) => style.source !== null)?.source ?? null;

@@ -481,7 +481,7 @@ async function showFocus({ ctx, result }: Attempt): Promise<Fix | null> {
     code,
     language: "css",
     edits: causes.slice(0, 5).map((source) => ({
-      selector: source.selector, before: `${source.selector} { ${source.declaration}; }`, after: `${focusSelector(source.selector)} { ${RING.join("; ")}; }`, words: null, heard: null,
+      selector: source.selector, before: `${source.selector} { ${source.declaration}; }`, after: `${focusSelector(source.selector)} { ${RING.join("; ")}; }`, around: null, words: null, heard: null,
     })),
     cause: cause === undefined ? "" : `The browser's own outline is removed by "${cause.selector} { ${cause.declaration}; }" in ${cause.where}.`,
     proof: [`Added these styles to the page in a real browser and moved focus to ${fixed.length === 1 ? "the control" : `each of the ${fixed.length} controls`} again: it can be seen now.`],

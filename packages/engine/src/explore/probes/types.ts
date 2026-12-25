@@ -91,8 +91,8 @@ export function elementEvidence(
   screenshot: string | null,
   extra: Record<string, unknown> = {},
 ): ProbeResult["evidence"][number] {
-  const { selector, role, name, label, html, box } = element;
-  return { kind, summary, data: { selector, role, name, boxLabel: label, html, box, screenshot, ...extra } };
+  const { selector, role, name, label, html, around, box } = element;
+  return { kind, summary, data: { selector, role, name, boxLabel: label, html, around, box, screenshot, ...extra } };
 }
 
 /** "a", "a and b", "a, b and 3 more". */

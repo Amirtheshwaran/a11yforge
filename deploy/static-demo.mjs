@@ -21,7 +21,7 @@ const basePath = process.env["DEMO_BASE_PATH"] ?? "/a11yforge";
 // Build from a copy, because a static export cannot contain the pages that need the API.
 const copy = join(root, "apps/web-static");
 const skipped = new Set(["node_modules", ".next", "out"]);
-const needApi = ["app/explore", "app/connect"];
+const needApi = ["app/explore"];
 
 await rm(copy, { recursive: true, force: true });
 try {

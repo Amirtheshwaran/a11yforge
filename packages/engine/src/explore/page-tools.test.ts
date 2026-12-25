@@ -63,6 +63,30 @@ describe("page tools", () => {
     assert.equal(names.length, 8);
   });
 
+  it("keeps words apart where the page does, and only there", async () => {
+    await show(`<button data-n="Save"><b>S</b>ave</button> <h2 data-n="Our prices">Our<br>prices</h2> <h2 data-n="Our prices"><div>Our</div><div>prices</div></h2>
+      <button data-n="Search Ctrl K"><span>Search</span><span style="display: inline-flex"><kbd>Ctrl</kbd><kbd>K</kbd></span></button>`);
+    const names = await page.evaluate(() => Array.from(document.querySelectorAll("[data-n]"))
+      .map((el) => [el.getAttribute("data-n"), window.__a11yforge.nameOf(el), window.__a11yforge.textOf(el)]));
+    for (const [expected, name, text] of names) assert.deepEqual([name, text], [expected, expected]);
+    assert.equal(names.length, 4);
+  });
+
+  it("tells what is around an element", async () => {
+    await show(`<style>.x { color: red }</style><div id="list" class="card  big"><h2>Buttons</h2><script>let a;</script><p><button></button></p><p>After it come <b>more</b> words</p></div>`);
+    const [button, card] = await page.evaluate(() => ["button", "#list"].map((selector) => window.__a11yforge.aroundOf(document.querySelector(selector)!)));
+    assert.deepEqual(button, { text: "", before: "Test page Buttons", after: "After it come more words", inside: ['<div id="list" class="card big">'] });
+    assert.deepEqual(card, { text: "Buttons After it come more words", before: "Test page", after: "", inside: [] });
+  });
+
+  it("shows a tag as it is written, without the whole code of a picture", async () => {
+    await show(`<a href="/a?b=1&amp;c=2" title='Say "hi"' style="">x</a><img alt="" src="data:image/png;base64,${"A".repeat(5000)}">`);
+    const tags = await page.evaluate(() => Array.from(document.querySelectorAll("a, img")).map((el) => window.__a11yforge.openingTag(el)));
+    assert.equal(tags[0], '<a href="/a?b=1&amp;c=2" title="Say &quot;hi&quot;">');
+    assert.match(tags[1] ?? "", /^<img alt="" src="data:image\/png;base64,A+…">$/);
+    assert.ok((tags[1] ?? "").length < 120);
+  });
+
   it("says when a control has no name, and does not read a dialog's contents as its name", async () => {
     await show(`<button data-l="unnamed button"></button> <a href="#" data-l="unnamed link"><img src="data:,"></a> <p data-l='p "Words"'>Words</p>
       <dialog open data-l="unnamed dialog"><h2>Heading</h2><p>Contents</p></dialog>

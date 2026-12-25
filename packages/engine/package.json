@@ -23,8 +23,7 @@
     "demo:export": "node dist/demo-export.js",
     "demo:validate": "node dist/demo-validate.js",
     "eval:fixtures": "node dist/eval-fixtures.js",
-    "explore": "node dist/explore-cli.js",
-    "repair": "node dist/repair-cli.js"
+    "explore": "node dist/explore-cli.js"
   },
   "dependencies": {
     "@a11yforge/meta": "workspace:*",

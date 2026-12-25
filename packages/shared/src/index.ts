@@ -164,6 +164,7 @@ export {
   ExplorationEventSchema,
   AnnouncementSchema,
   FixEditSchema,
+  SurroundingsSchema,
   FixSchema,
   ExplorationFindingSchema,
   ExplorationLimitationSchema,
@@ -191,6 +192,7 @@ export type {
   ExplorationEvent,
   Fix,
   FixEdit,
+  Surroundings,
   ExplorationFinding,
   ExplorationLimitation,
   ExplorationPolicy,
@@ -206,34 +208,8 @@ export type {
 } from "./explore.js";
 export { criterionOf, wordsForBehavior, wordsForRule } from "./wording.js";
 export type { ProblemWords, Topic } from "./wording.js";
-export {
-  CommandFactSchema,
-  ExecutionProfileSchema,
-  GenericSourceCandidateSchema,
-  GenericSourceTraceSchema,
-  ManifestScriptSchema,
-  PackageManagerSchema,
-  SourceInventorySchema,
-  SourceKindSchema,
-  SourceSnippetSchema,
-  SourceTargetSchema,
-  SourceTraceStatusSchema,
-  UserCommandConfigSchema,
-} from "./source.js";
-export type {
-  CommandFact,
-  ExecutionProfile,
-  GenericSourceCandidate,
-  GenericSourceTrace,
-  ManifestScript,
-  PackageManager,
-  SourceInventory,
-  SourceKind,
-  SourceSnippet,
-  SourceTarget,
-  SourceTraceStatus,
-  UserCommandConfig,
-} from "./source.js";
+export { SourcePlaceSchema, SourceProblemSchema, SourceReportSchema, SourceStateSchema } from "./source.js";
+export type { SourcePlace, SourceProblem, SourceReport, SourceState } from "./source.js";
 export {
   MAX_REPAIR_ATTEMPTS,
   RepairFailureFeedbackSchema,

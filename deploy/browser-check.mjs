@@ -95,7 +95,7 @@ async function visit(profile, path) {
 }
 
 for (const profile of profiles) {
-  for (const path of ["/", "/console", "/connect"]) {
+  for (const path of ["/", "/console", "/explore/example"]) {
     await visit(profile, path);
   }
 }

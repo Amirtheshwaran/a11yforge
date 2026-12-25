@@ -1,3 +1,5 @@
+import type { Surroundings } from "@a11yforge/shared";
+
 /**
  * Helpers that run inside the tested page.
  *
@@ -28,6 +30,7 @@ export interface ElementFacts {
   label: string;
   /** Opening tag as written in the live page. */
   html: string;
+  around: Surroundings;
   box: MeasuredBox | null;
 }
 
@@ -42,10 +45,16 @@ export interface PageTools {
   nameOf: (el: Element) => string;
   /** The name an author gave with aria-label, aria-labelledby or title. */
   explicitNameOf: (el: Element) => string;
-  textOf: (node: Node) => string;
+  /** All words in it, with a space wherever the page shows one. Words in `except`, a selector, are left out. */
+  textOf: (node: Node, except?: string) => string;
   isRendered: (el: Element) => boolean;
   contains: (outer: Element, inner: Element) => boolean;
   openingTag: (el: Element) => string;
+  /** A tag as written in HTML, but with pictures that are written into the page itself cut short. */
+  tagOf: (name: string, attributes: Record<string, string>) => string;
+  attributesOf: (el: Element) => Record<string, string>;
+  /** What helps to find the element in the source code when its own tag says little. */
+  aroundOf: (el: Element) => Surroundings;
   boxOf: (el: Element) => MeasuredBox | null;
   describe: (el: Element) => ElementFacts;
   /** The focused element, looking inside open shadow roots. */
@@ -57,6 +66,8 @@ export interface PageTools {
   /** Dialogs a visitor can see right now, topmost last. */
   openDialogs: () => Element[];
   isModal: (dialog: Element) => boolean;
+  /** Whether an automated rule is wrong about this element. */
+  isFalseAlarm: (rule: string, el: Element) => boolean;
 }
 
 declare global {
@@ -189,7 +200,25 @@ export function installPageTools(): void {
     if (label !== null && label.trim() !== "") return label;
     if (node.localName === "img") return (node as HTMLImageElement).alt;
     if (node.localName === "svg") return node.querySelector("title")?.textContent ?? "";
-    return Array.from((node.shadowRoot ?? node).childNodes).map(contentOf).join(" ");
+    const inside = Array.from((node.shadowRoot ?? node).childNodes).map(contentOf).join("");
+    return isApart(node) ? ` ${inside} ` : inside;
+  };
+
+  /** Words in one line of text belong together: `<b>S</b>ave` is one word. Those in boxes of their own do not. */
+  const isApart = (el: Element): boolean => el.localName === "br" || !["inline", "contents"].includes(getComputedStyle(el).display);
+
+  const textOf = (node: Node, except = ""): string => {
+    const parts: string[] = [];
+    const read = (inner: Node): void => {
+      if (except !== "" && inner instanceof Element && inner.matches(except)) return;
+      if (inner instanceof Text) parts.push(inner.data);
+      const apart = inner instanceof Element && inner !== node && isApart(inner);
+      if (apart) parts.push(" ");
+      inner.childNodes.forEach(read);
+      if (apart) parts.push(" ");
+    };
+    read(node);
+    return clean(parts.join(""));
   };
 
   const nameOf = (el: Element): string => {
@@ -245,10 +274,41 @@ export function installPageTools(): void {
     };
   };
 
-  const openingTag = (el: Element): string => {
-    const shallow = el.cloneNode(false) as Element;
-    if (shallow.getAttribute("style") === "") shallow.removeAttribute("style"); // Left behind when a picture was taken.
-    return shallow.outerHTML.replace(/<\/[^>]+>$/, "");
+  const attributesOf = (el: Element): Record<string, string> =>
+    // Taking a picture leaves an empty style attribute behind.
+    Object.fromEntries(Array.from(el.attributes, ({ name, value }) => [name, value] as const).filter(([name, value]) => name !== "style" || value !== ""));
+
+  const tagOf = (name: string, attributes: Record<string, string>): string => {
+    const shown = (value: string): string => (value.startsWith("data:") && value.length > 100 ? `${value.slice(0, 50)}…` : value).replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+    return `<${name}${Object.entries(attributes).map(([key, value]) => ` ${key}="${shown(value)}"`).join("")}>`;
+  };
+  const openingTag = (el: Element): string => tagOf(el.localName, attributesOf(el));
+
+  const aroundOf = (el: Element): Surroundings => {
+    const isRead = (node: Node): boolean => !["script", "style", "noscript", "template", "title"].includes(node.parentElement?.localName ?? "") && (node as Text).data.trim() !== "";
+    const walker = document.createTreeWalker(el.getRootNode(), NodeFilter.SHOW_TEXT, (node) => (isRead(node) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP));
+    const wordsFrom = (start: Node, step: "previousNode" | "nextNode", limit: number, isWanted: (node: Node) => boolean = () => true): string => {
+      walker.currentNode = start;
+      let found = "";
+      for (let node = walker[step](); node !== null && found.length <= limit && isWanted(node); node = walker[step]()) {
+        const text = (node as Text).data;
+        found = step === "nextNode" ? `${found} ${text}` : `${text} ${found}`;
+        found = found.replace(/\s+/g, " ").trim();
+      }
+      return found;
+    };
+    let last: Node = el;
+    while (last.lastChild !== null) last = last.lastChild;
+    const text = wordsFrom(el, "nextNode", 120, (node) => el.contains(node));
+    const inside: string[] = [];
+    for (let node = parentOf(el); node !== null && inside.length < 4; node = parentOf(node)) {
+      const own = Object.fromEntries(["id", "class"].flatMap((name) => {
+        const value = clean(node?.getAttribute(name), 400);
+        return value === "" ? [] : [[name, value]];
+      }));
+      if (Object.keys(own).length > 0 && !["html", "body"].includes(node.localName)) inside.push(tagOf(node.localName, own));
+    }
+    return { text: text.length > 120 ? null : text, before: wordsFrom(el, "previousNode", 60).slice(-60), after: wordsFrom(last, "nextNode", 60).slice(0, 60), inside };
   };
 
   const describe = (el: Element): ElementFacts => {
@@ -259,7 +319,7 @@ export function installPageTools(): void {
     return {
       id: idOf(el), selector: selectorOf(el), role, name,
       label: name !== "" ? `${role} "${name}"` : needsName ? `unnamed ${role}` : role,
-      html: clean(openingTag(el), 500), box: boxOf(el),
+      html: clean(openingTag(el), 2000), around: aroundOf(el), box: boxOf(el),
     };
   };
 
@@ -329,10 +389,17 @@ export function installPageTools(): void {
   const isModal = (dialog: Element): boolean =>
     dialog.getAttribute("aria-modal") === "true" || (dialog.localName === "dialog" && dialog.matches(":modal"));
 
+  const isFalseAlarm = (rule: string, el: Element): boolean => {
+    if (rule !== "label-content-name-mismatch" || el.querySelector("kbd") === null) return false;
+    // "Search Ctrl K": the keys are a hint, and not what the button is called.
+    const plain = (text: string): string => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+    return plain(nameOf(el)).includes(plain(textOf(el, "kbd")));
+  };
+
   Object.defineProperty(window, "__a11yforge", {
     value: {
-      idOf, byId, selectorOf, find, roleOf, nameOf, explicitNameOf, textOf: (node: Node) => clean(node.textContent),
-      isRendered, contains, openingTag, boxOf, describe, activeElement, tabStops, queryAll, openDialogs, isModal,
+      idOf, byId, selectorOf, find, roleOf, nameOf, explicitNameOf, textOf,
+      isRendered, contains, openingTag, tagOf, attributesOf, aroundOf, boxOf, describe, activeElement, tabStops, queryAll, openDialogs, isModal, isFalseAlarm,
     } satisfies PageTools,
     enumerable: false,
   });

@@ -25,9 +25,19 @@ export function diffOf(before: string, after: string): { before: CodePart[]; aft
   while (isOpen(before[start - 1]) && (isOpen(middle(before)[0]) || isOpen(middle(after)[0]))) start -= 1;
   while (end > 0 && isOpen(before.at(-end)) && (isOpen(middle(before).at(-1)) || isOpen(middle(after).at(-1)))) end -= 1;
 
+  // The space around a change is not marked, so that an added line looks like one.
   const partsOf = (code: string): CodePart[] => {
     const text = middle(code);
-    return [...shorten(code.slice(0, start)), ...(text === "" ? [] : [{ text, kind: "changed" as const }]), ...shorten(code.slice(code.length - end))];
+    const [from, to] = [start + text.length - text.trimStart().length, start + text.trimEnd().length];
+    if (from >= to) return [...shorten(code.slice(0, start)), ...(text === "" ? [] : [{ text, kind: "changed" as const }]), ...shorten(code.slice(code.length - end))];
+    return [...shorten(code.slice(0, from)), { text: code.slice(from, to), kind: "changed" }, ...shorten(code.slice(to))];
   };
   return { before: partsOf(before), after: partsOf(after) };
+}
+
+/** Code from the middle of a file starts at its first word, but its other lines are still far to the right. */
+export function dedent(code: string): string {
+  const [first = "", ...rest] = code.split("\n");
+  const least = Math.min(...rest.filter((line) => line.trim() !== "").map((line) => line.length - line.trimStart().length));
+  return [first, ...rest.map((line) => line.slice(Number.isFinite(least) ? least : 0))].join("\n");
 }

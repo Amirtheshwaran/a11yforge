@@ -114,6 +114,13 @@ async function findRecord(runId: string): Promise<ExplorationRecord | undefined>
   return undefined;
 }
 
+/** For the routes that work with the result of a scan. */
+export async function findFinishedScan(runId: string): Promise<{ run: ExplorationRun; directory: string; bundled: boolean } | null> {
+  const record = await findRecord(runId);
+  if (record === undefined || record.state === "RUNNING" || record.run === null) return null;
+  return { run: record.run, directory: join(record.runsDir, record.runId), bundled: record.runsDir === findBundledDir("scans") };
+}
+
 /** The seeded example gallery, limited to runs whose saved evidence still exists. */
 async function readExamples(): Promise<ExampleScanList> {
   let list: ExampleScanList;

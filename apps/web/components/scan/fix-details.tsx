@@ -1,43 +1,30 @@
 "use client";
 
 import { Check } from "lucide-react";
-import Link from "next/link";
 import { useMemo, useState } from "react";
-import { criterionOf, type ExplorationRun } from "@a11yforge/shared";
+import { criterionOf, type ExplorationRun, type SourceReport } from "@a11yforge/shared";
 import { explorationShotSrc } from "../../lib/api";
-import { diffOf, type CodePart } from "../../lib/code-diff";
 import { noteOf, pageNameOf, type Change, type Problem } from "../../lib/problems";
-import { STATIC_DEMO } from "../../lib/site";
+import { CodeChange } from "./code-block";
 import { CopyButton } from "./copy-button";
 import { Heard } from "./heard";
+import { InTheCode } from "./in-the-code";
 import { Places, placesIn } from "./places";
 
 const FIRST_CHANGES = 3;
 
-function Code({ sign, parts }: { sign: "before" | "after"; parts: CodePart[] }): React.JSX.Element | null {
-  if (parts.length === 0) return null;
-  const Tag = sign === "before" ? "del" : "ins";
-  return <Tag className="code-line"><span className="sr-only">{sign === "before" ? "Now: " : "Change it to: "}</span><code>
-    {parts.map(({ text, kind }, index) => (kind === "changed" ? <mark key={index}>{text}</mark> : kind === "cut" ? <span key={index} className="code-cut" title="Unchanged code left out here">{text}</span> : text))}
-  </code></Tag>;
-}
-
 function ChangeItem({ change, isStyle, showPages }: { change: Change; isStyle: boolean; showPages: boolean }): React.JSX.Element {
-  const { before, after } = diffOf(change.before, change.after);
   const note = noteOf(change);
   return <li className="change">
     {(!isStyle || showPages) && <p className="change-where">{!isStyle && <code>{change.selector}</code>}{showPages && <> on {change.pages.map(pageNameOf).join(", ")}</>}</p>}
-    <div className="code-block">
-      <pre tabIndex={0} aria-label="The change"><Code sign="before" parts={before} /><Code sign="after" parts={after} /></pre>
-      <CopyButton text={change.after} label={isStyle ? "Copy rule" : "Copy tag"} />
-    </div>
+    <CodeChange before={change.before} after={change.after} copyLabel={isStyle ? "Copy rule" : "Copy tag"} />
     {note !== null && <p className="change-note" data-check={note.check}>{note.text}</p>}
     {change.heard !== null && <Heard heard={change.heard} />}
   </li>;
 }
 
 /** Why it is a problem, where it is, what to change and how that was tested. */
-export function FixDetails({ run, problem, heading: Heading, showPlaces = true }: { run: ExplorationRun; problem: Problem; heading: "h3" | "h4"; showPlaces?: boolean }): React.JSX.Element {
+export function FixDetails({ run, problem, report, heading: Heading, showPlaces = true }: { run: ExplorationRun; problem: Problem; report: SourceReport | null; heading: "h3" | "h4"; showPlaces?: boolean }): React.JSX.Element {
   const { fix, findings } = problem;
   const [all, setAll] = useState(false);
   const places = useMemo(() => (showPlaces ? placesIn(run, findings) : []), [run, findings, showPlaces]);
@@ -65,6 +52,7 @@ export function FixDetails({ run, problem, heading: Heading, showPlaces = true }
           <p>Add this script to the page, or change your own code so that it does the same:</p>
           <div className="code-block"><pre tabIndex={0} aria-label="The script" className="code-long"><code>{fix.code}</code></pre><CopyButton text={fix.code} label="Copy script" /></div>
         </>)}
+      <InTheCode report={report} problem={problem} heading={Heading} />
       {pictures.map(({ before, after }) => <div key={before} className="pictures">
         <figure><img src={explorationShotSrc(run.runId, before)} alt="The affected part of the page as it is now" loading="lazy" /><figcaption>Now</figcaption></figure>
         <figure><img src={explorationShotSrc(run.runId, after)} alt="The same part with the fix" loading="lazy" /><figcaption>With the fix</figcaption></figure>
@@ -83,7 +71,6 @@ export function FixDetails({ run, problem, heading: Heading, showPlaces = true }
           })}</ul>}</dd></div>
           {first !== undefined && first.howReproduced.length > 0 && <div><dt>How to see it yourself</dt><dd><ol>{first.howReproduced.map((step) => <li key={step}>{step}</li>)}</ol></dd></div>}
         </dl>
-        {!STATIC_DEMO && first !== undefined && <p><Link href={`/connect?run=${encodeURIComponent(run.runId)}&finding=${encodeURIComponent(first.findingId)}`}>Look for this place in your source code</Link></p>}
       </details>
     </div>
   </div>;

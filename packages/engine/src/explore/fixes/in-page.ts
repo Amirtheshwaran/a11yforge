@@ -68,7 +68,7 @@ export function installFixTools(): void {
   const GENERIC = new Set(("btn button buttons icon icons ico img image images pic picture photo photos link links nav item items wrapper wrap container inner outer primary "
     + "secondary tertiary default large small lg sm md xs xl active js ui svg png jpg jpeg gif webp the a an col row flex grid block element component trigger action control "
     + "widget fa fas far fab fal bi mdi ri glyphicon sprite bg background thumb thumbnail scaled copy final new v1 v2 1x 2x 3x dsc screenshot untitled product test main "
-    + "content section box card field input text form group label value solid outline outlined filled rounded round left right top bottom base data root app page index html htm php aspx id name").split(" "));
+    + "content section box card field input text form group label value empty none null true false example sample demo foo bar solid outline outlined filled rounded round left right top bottom base data root app page index html htm php aspx id name").split(" "));
 
   /** What common icons stand for. */
   const ICONS: Record<string, string> = {
@@ -92,13 +92,13 @@ export function installFixTools(): void {
     return /\p{L}/u.test(flat) && flat.length <= 120 ? { text: flat, from, guessed } : null;
   };
 
-  /** Turns "volume-increment.svg" into "Increase volume". Empty when nothing meaningful is left. */
+  /** Turns "volume-increment" into "Increase volume". Empty when nothing meaningful is left. */
   const humanize = (raw: string): string => {
     let decoded = raw;
     try {
       decoded = decodeURIComponent(raw);
     } catch { /* keep it as written */ }
-    const parts = decoded.replace(/\.[a-z0-9]{2,5}$/i, "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().split(/[^\p{L}\p{N}]+/u)
+    const parts = decoded.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().split(/[^\p{L}\p{N}]+/u)
       .filter((part) => !/\d{3,}|^(?=.*\d)[0-9a-f]{6,}$/.test(part)).map((part) => part.replace(/\d+$/, ""))
       .filter((part) => part.length > 1 && !GENERIC.has(part));
     const step = parts.findIndex((part) => /^(decrement|decrease|minus|increment|increase|plus)$/.test(part));
@@ -125,8 +125,15 @@ export function installFixTools(): void {
     return part === undefined ? null : ICONS[part] ?? null;
   };
 
+  const ACTION = /^(add|remove|delete|edit|share|print|play|pause|close|open|show|hide|view|clear|reset|back|go|scroll|buy|book|send|save|sort) \S/i;
+
   /** Class names that describe an icon, or a control that is nothing but an icon. */
   const wordsFromIcon = (el: Element): Words | null => {
+    // "add-to-cart" says more than the "add" in it.
+    for (const name of [...Array.from(el.classList), el.id]) {
+      const text = humanize(name.replace(/[-_]+(toggle|toggler|link|popup)$/i, ""));
+      if (ACTION.test(text)) return words(text, `its ${name === el.id ? "id" : "class name"} in the code (${name.slice(0, 40)})`, true);
+    }
     const parts = [el, ...Array.from(el.querySelectorAll("i, span, svg, use, img, path")).slice(0, 12)];
     for (const part of parts) {
       const link = part.getAttribute("href") ?? part.getAttribute("xlink:href") ?? "";
@@ -140,7 +147,8 @@ export function installFixTools(): void {
       ];
       for (const token of tokens) {
         const meaning = token === "" ? null : iconMeaning(token);
-        if (meaning !== null) return words(meaning, `the icon's name in the code (${token.trim().slice(0, 40)})`, true);
+        const whose = part !== el ? "the icon's name" : token === el.id ? "its id" : "its class name";
+        if (meaning !== null) return words(meaning, `${whose} in the code (${token.trim().slice(0, 40)})`, true);
       }
     }
     return null;
@@ -150,7 +158,7 @@ export function installFixTools(): void {
     if (src === "" || src.startsWith("data:") || src.startsWith("blob:")) return null;
     const file = src.split(/[?#]/)[0]?.split("/").at(-1) ?? "";
     const meaning = iconMeaning(file.replace(/\.[a-z0-9]+$/i, ""));
-    return words(meaning ?? humanize(file), `the file name (${file.slice(0, 60)})`, true);
+    return words(meaning ?? humanize(file.replace(/\.[a-z0-9]{2,5}$/i, "")), `the file name (${file.slice(0, 60)})`, true);
   };
 
   const isHome = (url: URL): boolean => url.host === location.host && /^\/(index\.\w+)?$/.test(url.pathname) && url.search === "";
@@ -179,7 +187,13 @@ export function installFixTools(): void {
       return words(ICONS[site] ?? site.charAt(0).toUpperCase() + site.slice(1), from, true);
     }
     if (isHome(url)) return words("Home", from, true);
-    return words(humanize(url.pathname.split("/").filter(Boolean).at(-1) ?? ""), from, true);
+    return words(humanize((url.pathname.split("/").filter(Boolean).at(-1) ?? "").replace(/\.[a-z0-9]{2,5}$/i, "")), from, true);
+  };
+
+  /** What the same picture is called elsewhere on the page. */
+  const wordsFromTwin = (img: Element): Words | null => {
+    const twin = Array.from(document.querySelectorAll("img[alt]")).find((other) => other !== img && other.getAttribute("src") === img.getAttribute("src") && other.getAttribute("alt") !== "");
+    return twin === undefined ? null : words(twin.getAttribute("alt") ?? "", "the same picture elsewhere on the page", false);
   };
 
   /** Words for a button or link that has none. */
@@ -199,6 +213,8 @@ export function installFixTools(): void {
       if (/\p{L}{3}/u.test(text) && /\s|^\p{Lu}/u.test(text)) return words(text, `its ${attribute} attribute`, true);
     }
     const image = el.querySelector("img");
+    const twin = image === null ? null : wordsFromTwin(image);
+    if (twin !== null) return twin;
     // A logo that leads to the front page is better named by where it goes than by its file.
     const goesHome = el.localName === "a" && URL.canParse((el as HTMLAnchorElement).href) && isHome(new URL((el as HTMLAnchorElement).href));
     return wordsFromIcon(el)
@@ -228,7 +244,6 @@ export function installFixTools(): void {
       return silent(`the file name (${file.slice(0, 60)}), which sounds like decoration`);
     }
     if (box.width <= 12 || box.height <= 12) return silent("its size, which is too small to show anything");
-    const twin = Array.from(document.querySelectorAll("img[alt]")).find((other) => other !== img && other.getAttribute("src") === src && other.getAttribute("alt") !== "");
     const caption = img.closest("figure")?.querySelector("figcaption") ?? null;
     let heading: Element | null = null;
     // A heading in the same card describes the picture; the page's own title does not.
@@ -240,7 +255,7 @@ export function installFixTools(): void {
     }
     const hints = `${src} ${img.className} ${img.id}`;
     const title = document.querySelectorAll("h1").length === 1 && /product|hero|cover|featured|recipe/i.test(hints) ? document.querySelector("h1") : null;
-    const found = (twin === undefined ? null : words(twin.getAttribute("alt") ?? "", "the same picture elsewhere on the page", false))
+    const found = wordsFromTwin(img)
       ?? words(img.getAttribute("title") ?? "", "its tooltip", false)
       ?? (caption === null ? null : words(tools.textOf(caption), "its caption", true))
       ?? (heading === null ? null : words(tools.textOf(heading), "the heading next to it", true))
@@ -251,26 +266,62 @@ export function installFixTools(): void {
 
   const FIELDS = 'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]), select, textarea, [role="textbox"], [role="combobox"], [role="searchbox"], [role="listbox"], [role="spinbutton"], [role="slider"]';
 
-  /** The words people see next to a field: an element when they have one of their own, or bare text. */
-  const visibleLabelOf = (field: Element): { text: string; element: Element | null } | null => {
+  interface Visible {
+    text: string;
+    /** Null when the words have no element of their own. */
+    element: Element | null;
+    guessed: boolean;
+  }
+  /** A label that is there, but belongs to no field. */
+  const isLoose = (label: Element): boolean => label.localName === "label" && (label as HTMLLabelElement).control === null && /\p{L}/u.test(tools.textOf(label));
+
+  const isVisibleText = (text: Text): boolean => {
+    const parent = text.parentElement;
+    return parent !== null && (text.data.match(/\p{L}/gu)?.length ?? 0) >= 2 && parent.checkVisibility({ visibilityProperty: true })
+      && parent.closest("button, a, option, script, style, noscript, textarea") === null;
+  };
+
+  /** In a row of fields with words between them, the words for this one. Null when that is not clear. */
+  const labelInRow = (field: Element, row: Element): Element | Text | null => {
+    const all: (Element | Text)[] = [];
+    const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (node instanceof Element ? node.matches(FIELDS) || isLoose(node) : isVisibleText(node as Text)) all.push(node as Element | Text);
+    }
+    const isField = (item: Element | Text | undefined): boolean => item instanceof Element && item.matches(FIELDS);
+    const pick = (items: (Element | Text)[]): Element | Text | null => {
+      const order = items.map((item) => (isField(item) ? "f" : "t")).join("");
+      const at = items.indexOf(field);
+      const isChoice = ["checkbox", "radio"].includes((field as HTMLInputElement).type);
+      if (/^(tf)+$/.test(order)) return items[at - 1] ?? null;
+      // "Which size?" comes before the first answer.
+      return /^(ft)+$/.test(order) || (isChoice && /^t(ft)+$/.test(order)) ? items[at + 1] ?? null : null;
+    };
+    return pick(all.filter((item) => item instanceof Element)) ?? pick(all.filter((item) => isField(item) || item instanceof Text));
+  };
+
+  const visibleLabelOf = (field: Element): Visible | null => {
+    const visible = (found: Element | Text, guessed: boolean): Visible | null => {
+      const element = found instanceof Element ? found : found.parentElement;
+      const own = element === null || element.querySelector(FIELDS) !== null ? null : element;
+      const text = own === null ? found.textContent ?? "" : tools.textOf(own);
+      return text.trim().length > 80 ? null : { text, element: own, guessed };
+    };
     for (let node = field.parentElement, level = 0; node !== null && node !== document.body && level < 5; node = node.parentElement, level += 1) {
-      if (node.querySelectorAll(FIELDS).length > 1) return null; // Text here could belong to another field.
+      if (node.querySelectorAll(FIELDS).length > 1) {
+        const found = labelInRow(field, node);
+        return found === null ? null : visible(found, found instanceof Text);
+      }
+      const loose = Array.from(node.querySelectorAll("label")).filter(isLoose);
+      if (loose.length === 1 && loose[0] !== undefined) return visible(loose[0], false);
       const texts: Text[] = [];
       const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
-      while (walker.nextNode()) {
-        const text = walker.currentNode as Text;
-        const parent = text.parentElement;
-        if (parent === null || (text.data.match(/\p{L}/gu)?.length ?? 0) < 2 || parent.closest("button, a, option, script, style, noscript") !== null || field.contains(text)) continue;
-        if (parent.checkVisibility({ visibilityProperty: true })) texts.push(text);
-      }
+      while (walker.nextNode()) if (isVisibleText(walker.currentNode as Text) && !field.contains(walker.currentNode)) texts.push(walker.currentNode as Text);
       const before = texts.filter((text) => (field.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_PRECEDING) !== 0).at(-1);
       const choice = ["checkbox", "radio"].includes((field as HTMLInputElement).type);
       const text = choice ? texts.find((entry) => entry !== before) ?? before : before;
-      if (text === undefined) continue;
-      const parent = text.parentElement;
-      const whole = parent === null || parent.contains(field) ? text.data : tools.textOf(parent);
-      if (whole.trim().length > 80) return null;
-      return { text: whole, element: parent === null || parent.contains(field) ? null : parent };
+      if (text !== undefined) return visible(text, false);
     }
     return null;
   };
@@ -342,10 +393,10 @@ export function installFixTools(): void {
 
   const nameField = (el: Element): Omit<Proposal, "rule" | "id"> | null => {
     const visible = visibleLabelOf(el);
-    const seen = visible === null ? null : words(visible.text, "the words next to it", false);
+    const seen = visible === null ? null : words(visible.text, "the words next to it", visible.guessed);
     if (visible !== null && seen !== null) {
       if (visible.element === null) return label(el, seen);
-      if (visible.element.localName === "label" && !visible.element.hasAttribute("for")) {
+      if (isLoose(visible.element)) {
         const id = el.id || newId(seen.text).replace(/-label/, "-field");
         return { changes: [{ id: tools.idOf(visible.element), set: { for: id } }, ...(el.id === "" ? [{ id: tools.idOf(el), set: { id } }] : [])], words: seen };
       }
@@ -355,8 +406,12 @@ export function installFixTools(): void {
     const { form } = el as HTMLInputElement;
     const buttons = form == null || form.querySelectorAll(FIELDS).length !== 1 ? [] : Array.from(form.querySelectorAll("button, input[type='submit']")).map((button) => tools.nameOf(button));
     const type = el.getAttribute("type") ?? "";
+    const name = el.getAttribute("name") ?? "";
+    const value = el.getAttribute("value") ?? "";
+    // Answers to one question share a name, which says nothing about any of them.
+    const isAnswer = type === "radio" || (type === "checkbox" && name !== "" && document.getElementsByName(name).length > 1);
     return label(el, wordsFromPrompt(el) ?? words(buttons.length === 1 ? buttons[0] ?? "" : "", "the button next to it", true)
-      ?? words(humanize(el.getAttribute("name") ?? ""), `its name in the code (${el.getAttribute("name")})`, true)
+      ?? (isAnswer ? words(humanize(value), `its value in the code (${value})`, true) : words(humanize(name), `its name in the code (${name})`, true))
       ?? words(humanize(el.id), `its id in the code (${el.id})`, true)
       ?? words(["email", "search", "password", "date", "time"].includes(type) ? type.charAt(0).toUpperCase() + type.slice(1) : type === "tel" ? "Phone number" : "", "its type", true));
   };
@@ -458,7 +513,8 @@ export function installFixTools(): void {
             if (levelOf(heading) <= levelOf(previous)) break;
             group.push(heading);
           }
-          return [{ changes: group.map((heading) => ({ id: tools.idOf(heading), set: { "aria-level": String(Math.max(levelOf(previous) + 1, levelOf(heading) - shift)) } })), words: null }];
+          const moved = group.map((heading) => ({ heading, level: Math.max(levelOf(previous) + 1, levelOf(heading) - shift) })).filter(({ heading, level }) => level !== levelOf(heading));
+          return [{ changes: moved.map(({ heading, level }) => ({ id: tools.idOf(heading), set: { "aria-level": String(level) } })), words: null }];
         }
         default: return [null];
       }
@@ -472,16 +528,15 @@ export function installFixTools(): void {
 
   // ------------------------------------------------------ making the changes
 
-  /** Every element as it was before the first change. */
-  const originals = new Map<number, Element>();
+  /** The attributes of every element as they were before the first change. */
+  const originals = new Map<number, Record<string, string>>();
   let originalTitle: string | null = null;
 
-  const original = (id: number): Element | null => {
-    const known = originals.get(id);
-    if (known !== undefined) return known;
-    const copy = (tools.byId(id)?.cloneNode(false) ?? null) as Element | null;
-    if (copy !== null) originals.set(id, copy);
-    return copy;
+  const original = (id: number): Record<string, string> | null => {
+    const el = tools.byId(id);
+    const known = originals.get(id) ?? (el === null ? null : tools.attributesOf(el));
+    if (known !== null) originals.set(id, known);
+    return known;
   };
 
   const change = (el: Element, name: string, value: string | null): void => {
@@ -512,20 +567,19 @@ export function installFixTools(): void {
       if (el === null || before === undefined) continue;
       for (const name of Object.keys(attributes)) {
         if (name === "#title") document.title = originalTitle ?? "";
-        else change(el, name, before.getAttribute(name));
+        else change(el, name, before[name] ?? null);
       }
     }
   };
 
-  const show = ({ changes, words: added }: Proposal): Omit<FixEdit, "heard">[] => changes.flatMap(({ id, set: attributes }, index) => {
+  const show = ({ changes, words: added }: Proposal): Omit<FixEdit, "heard">[] => changes.flatMap(({ id, set: attributes }, index): Omit<FixEdit, "heard">[] => {
     const el = tools.byId(id);
     const before = original(id);
     if (el === null || before === null) return [];
     const last = index === changes.length - 1;
-    if (attributes["#title"] !== undefined) return [{ selector: "title", before: `<title>${originalTitle ?? ""}</title>`, after: `<title>${attributes["#title"]}</title>`, words: added }];
-    const after = before.cloneNode(false) as Element;
-    for (const [name, value] of Object.entries(attributes)) change(after, name, value);
-    return [{ selector: tools.selectorOf(el), before: tools.openingTag(before), after: tools.openingTag(after), words: last ? added : null }];
+    if (attributes["#title"] !== undefined) return [{ selector: "title", before: `<title>${originalTitle ?? ""}</title>`, after: `<title>${attributes["#title"]}</title>`, around: null, words: added }];
+    const after = Object.fromEntries(Object.entries({ ...before, ...attributes }).flatMap(([name, value]) => (value === null ? [] : [[name, value]])));
+    return [{ selector: tools.selectorOf(el), before: tools.tagOf(el.localName, before), after: tools.tagOf(el.localName, after), around: tools.aroundOf(el), words: last ? added : null }];
   });
 
   // -------------------------------------------------------------- selectors
@@ -597,9 +651,10 @@ export function installFixTools(): void {
 
   const recolor: FixTools["recolor"] = (id, attribute, color) => {
     if (attribute === "color") return { id, set: { color } };
-    const copy = tools.byId(id)?.cloneNode(false) as HTMLElement;
-    copy.style.setProperty("color", color, copy.style.getPropertyPriority("color"));
-    return { id, set: { style: copy.style.cssText } };
+    const style = tools.byId(id)?.getAttribute("style") ?? "";
+    const last = Array.from(style.matchAll(/(?:^|;)\s*color\s*:\s*/gi)).at(-1);
+    const start = last === undefined ? style.length : last.index + last[0].length;
+    return { id, set: { style: `${style.slice(0, start)}${style.slice(start).replace(/^[^;!]*?(?=\s*(?:[;!]|$))/, color)}` } };
   };
 
   // ------------------------------------------------------- running the rules
@@ -609,7 +664,7 @@ export function installFixTools(): void {
     const results = await axe.run(document, { elementRef: true, resultTypes: ["violations"], timeout: 30_000, frameWaitTime: 5000 });
     return results.violations.flatMap((violation) => violation.nodes.flatMap((node: NodeResult) => {
       const el = (node as NodeResult & { element?: Element }).element ?? tools.find(node.target.flat().map(String).join(" >>> "));
-      if (el == null) return [];
+      if (el == null || tools.isFalseAlarm(violation.id, el)) return [];
       return [{ rule: violation.id, id: tools.idOf(el), data: [...node.any, ...node.all, ...node.none].map((check) => (check.data ?? null) as unknown) }];
     }));
   };

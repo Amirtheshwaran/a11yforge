@@ -48,7 +48,8 @@ const PAGES = {
     <script>ed.addEventListener("blur", () => setTimeout(() => ed.focus()));</script>`),
 };
 
-describe("fixes for keyboard and screen reader behavior", () => {
+// Each test scans a page of its own, so they can run side by side.
+describe("fixes for keyboard and screen reader behavior", { concurrency: 4 }, () => {
   let site: TestSite;
   before(async () => { site = await openTestSite(PAGES); });
   after(() => site.close());
