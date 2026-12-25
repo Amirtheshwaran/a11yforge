@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ExplorationFinding, ExplorationPolicy, ExplorationRun } from "@a11yforge/shared";
+import type { ExplorationFinding, ExplorationPolicy, ExplorationRun, Fix } from "@a11yforge/shared";
 import { runExploration } from "./orchestrator.js";
 
 /** Small real websites for scanner tests: nothing here is used by the product. */
@@ -51,17 +51,20 @@ export async function openTestSite(pages: Record<string, string | TestPage>): Pr
     runsDir,
     requests,
     scan: async (path, policy = {}) => {
+      const fixErrors: string[] = [];
       const run = await runExploration({
         runId: path.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "") || "root",
         entryUrl: `${origin}${path}`,
         runsDir,
         allowPrivate: true,
         policy: { maxPages: 1, ...policy },
+        onFixError: (reasons) => fixErrors.push(...reasons),
       });
       // An empty result from a scan that never ran must not pass a "no problems" test.
       if (run.state !== "COMPLETED") throw new Error(`The scan did not complete: ${run.error}`);
       const unfinished = run.limitations.find((limitation) => limitation.code === "probe-error");
       if (unfinished !== undefined) throw new Error(unfinished.message);
+      if (fixErrors.length > 0) throw new Error(`A fix broke off: ${fixErrors.join("; ")}`);
       return run;
     },
     close: async () => {
@@ -83,4 +86,11 @@ export function problemsOf(run: ExplorationRun): string[] {
 
 export function findingFor(run: ExplorationRun, problem: string): ExplorationFinding | undefined {
   return run.findings.find((finding) => finding.problem === problem);
+}
+
+export function fixFor(run: ExplorationRun, problem: string): Fix {
+  const finding = findingFor(run, problem);
+  if (finding === undefined) throw new Error(`The scan did not report ${problem}. It reported: ${problemsOf(run).join(", ") || "nothing"}.`);
+  if (finding.fix === null) throw new Error(`No fix was found for ${problem}.`);
+  return finding.fix;
 }

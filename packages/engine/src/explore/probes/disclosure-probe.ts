@@ -1,5 +1,7 @@
+import type { Page } from "playwright";
 import type { ProbeResult } from "@a11yforge/shared";
 import type { ElementFacts } from "../page-tools.js";
+import { focusById } from "./keyboard-probe.js";
 import {
   buildProbeResult,
   elementEvidence,
@@ -37,12 +39,12 @@ export function safetyVerdict(candidate: DisclosureCandidate): { safe: boolean; 
   return { safe: true, reason: "" };
 }
 
-interface Expandable extends ElementFacts, DisclosureCandidate {
+export interface Expandable extends ElementFacts, DisclosureCandidate {
   isLink: boolean;
 }
 
 /** Runs inside the page: controls that say they can expand. */
-function listExpandables(): Expandable[] {
+export function listExpandables(): Expandable[] {
   const MAX_CANDIDATES = 10;
   const tools = window.__a11yforge;
   return tools.queryAll("[aria-expanded]").filter((el) => tools.isRendered(el) && !el.matches(":disabled")).slice(0, MAX_CANDIDATES).map((el) => {
@@ -63,25 +65,64 @@ function listExpandables(): Expandable[] {
   });
 }
 
-interface State {
+export interface ExpandState {
   expanded: string | null;
   /** Whether the controlled content is on screen; null when the page does not say what is controlled. */
   shown: boolean | null;
 }
 
 /** Runs inside the page: what the control says, and what can be seen. */
-function readState(id: number): State {
+export function readExpandState(id: number): ExpandState {
   const tools = window.__a11yforge;
   const el = tools.byId(id);
   const controlled = document.getElementById(el?.getAttribute("aria-controls") ?? "");
+  if (controlled === null) return { expanded: el?.getAttribute("aria-expanded") ?? null, shown: null };
+  // A section folded to no height still holds content that is there, but cut off.
+  const folded = controlled.getBoundingClientRect().height < 1 && getComputedStyle(controlled).overflowY !== "visible";
   return {
     expanded: el?.getAttribute("aria-expanded") ?? null,
-    shown: controlled === null ? null : tools.isRendered(controlled) && controlled.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
+    shown: !folded && tools.isRendered(controlled) && controlled.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
   };
 }
 
 const PROBE_ID = "disclosure-popup";
-const changed = (a: State, b: State): boolean => a.expanded !== b.expanded || a.shown !== b.shown;
+const changed = (a: ExpandState, b: ExpandState): boolean => a.expanded !== b.expanded || a.shown !== b.shown;
+
+async function stateAfter(page: Page, id: number, before: ExpandState): Promise<ExpandState> {
+  let now = before;
+  for (let waited = 0; waited < 500; waited += 100) {
+    await page.waitForTimeout(100);
+    now = await page.evaluate(readExpandState, id);
+    if (changed(before, now)) break;
+  }
+  return now;
+}
+
+/** Presses a control with the usual keys, and with the mouse when those do nothing. */
+export async function pressExpandable(page: Page, control: Expandable): Promise<{ before: ExpandState; after: ExpandState; with: "keyboard" | "mouse" | null }> {
+  const before = await page.evaluate(readExpandState, control.id);
+  if (await page.evaluate(focusById, control.id)) {
+    // Opening on focus counts too, and so does any of the usual keys.
+    let after = await page.evaluate(readExpandState, control.id);
+    for (const key of ["Enter", "Space", "ArrowDown"]) {
+      if (changed(before, after)) break;
+      await page.keyboard.press(key);
+      after = await stateAfter(page, control.id, before);
+    }
+    if (changed(before, after)) return { before, after, with: "keyboard" };
+  }
+  if (control.isLink || control.box === null) return { before, after: before, with: null };
+  // The keyboard did nothing. See whether a mouse does.
+  await page.evaluate((id) => window.__a11yforge.byId(id)?.scrollIntoView({ block: "center", behavior: "instant" }), control.id);
+  const box = await page.evaluate((id) => {
+    const el = window.__a11yforge.byId(id);
+    return el === null ? null : window.__a11yforge.boxOf(el);
+  }, control.id);
+  if (box === null) return { before, after: before, with: null };
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  const after = await stateAfter(page, control.id, before);
+  return { before, after, with: changed(before, after) ? "mouse" : null };
+}
 
 export const disclosureProbe: AccessibilityProbe = {
   id: PROBE_ID,
@@ -98,21 +139,6 @@ export const disclosureProbe: AccessibilityProbe = {
     let tested = 0;
     let skipped = 0;
 
-    const stateAfter = async (id: number, before: State): Promise<State> => {
-      let now = before;
-      for (let waited = 0; waited < 500; waited += 100) {
-        await page.waitForTimeout(100);
-        now = await page.evaluate(readState, id);
-        if (changed(before, now)) break;
-      }
-      return now;
-    };
-    const focus = (id: number): Promise<boolean> => page.evaluate((elementId) => {
-      const el = window.__a11yforge.byId(elementId) as HTMLElement | null;
-      el?.focus();
-      return el !== null && window.__a11yforge.activeElement() === el;
-    }, id);
-
     for (const control of await page.evaluate(listExpandables)) {
       ctx.checkCancelled();
       if (ctx.outOfTime()) break;
@@ -122,38 +148,15 @@ export const disclosureProbe: AccessibilityProbe = {
         trace.record("disclosure-skipped", `Did not press ${control.label} because ${verdict.reason}.`);
         continue;
       }
-      const before = await page.evaluate(readState, control.id);
-      const focused = await focus(control.id);
-      let after = before;
-      if (focused) {
-        // Opening on focus counts too, and so does any of the usual keys.
-        after = await page.evaluate(readState, control.id);
-        for (const key of ["Enter", "Space", "ArrowDown"]) {
-          if (changed(before, after)) break;
-          await page.keyboard.press(key);
-          after = await stateAfter(control.id, before);
-        }
-      }
-      if (!changed(before, after) && !control.isLink && control.box !== null) {
-        // The keyboard did nothing. See whether a mouse does.
-        await page.evaluate((id) => window.__a11yforge.byId(id)?.scrollIntoView({ block: "center", behavior: "instant" }), control.id);
-        const box = await page.evaluate((id) => {
-          const el = window.__a11yforge.byId(id);
-          return el === null ? null : window.__a11yforge.boxOf(el);
-        }, control.id);
-        if (box !== null) {
-          await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-          after = await stateAfter(control.id, before);
-          if (changed(before, after)) {
-            mouseOnly.push(control);
-            trace.record("mouse-only", `${control.label} opened with a mouse click, but not with Enter, Space or the down arrow.`);
-          }
-        }
-      }
-      if (!changed(before, after)) {
+      const { before, after, with: worked } = await pressExpandable(page, control);
+      if (worked === null) {
         skipped += 1;
         trace.record("disclosure-unchanged", `${control.label} did not open with the keyboard or the mouse.`);
         continue;
+      }
+      if (worked === "mouse") {
+        mouseOnly.push(control);
+        trace.record("mouse-only", `${control.label} opened with a mouse click, but not with Enter, Space or the down arrow.`);
       }
       tested += 1;
       if (before.shown !== null && after.shown !== before.shown && after.expanded === before.expanded) {
@@ -163,7 +166,7 @@ export const disclosureProbe: AccessibilityProbe = {
         trace.record("disclosure-opened", `${control.label} opened and said so.`);
       }
       await page.keyboard.press("Escape");
-      if (changed(before, await stateAfter(control.id, after)) && (await focus(control.id))) await page.keyboard.press("Enter");
+      if (changed(before, await stateAfter(page, control.id, after)) && (await page.evaluate(focusById, control.id))) await page.keyboard.press("Enter");
     }
 
     const results: ProbeResult[] = [];

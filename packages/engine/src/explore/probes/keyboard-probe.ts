@@ -84,6 +84,13 @@ export async function focusChangesScreen(page: Page, id: number): Promise<boolea
   return !(await shoot()).equals(blurred);
 }
 
+/** Presses a key and waits as a person would, so a script that moves focus right afterwards has its say. */
+async function pressKey(page: Page, key: string): Promise<ReturnType<typeof readFocus>> {
+  await page.keyboard.press(key);
+  await page.waitForTimeout(20);
+  return page.evaluate(readFocus);
+}
+
 /** Tries the ways out that a keyboard user has. Returns the one that worked, or null for a real trap. */
 async function findWayOut(page: Page, loop: FocusStop[]): Promise<string | null> {
   const inside = new Set(loop.map((stop) => stop.id));
@@ -93,8 +100,7 @@ async function findWayOut(page: Page, loop: FocusStop[]): Promise<string | null>
     await page.evaluate(focusById, last.id);
     if (first !== null) await page.keyboard.press(first);
     for (let i = 0; i <= loop.length; i += 1) {
-      await page.keyboard.press(key);
-      const { stop } = await page.evaluate(readFocus);
+      const { stop } = await pressKey(page, key);
       if (stop === null || !inside.has(stop.id)) return name;
     }
   }
@@ -204,8 +210,7 @@ export const keyboardProbe: AccessibilityProbe = {
     while (presses < ctx.maxTabSteps) {
       ctx.checkCancelled();
       if (ctx.outOfTime()) break;
-      await page.keyboard.press("Tab");
-      const { leftPage, stop } = await page.evaluate(readFocus);
+      const { leftPage, stop } = await pressKey(page, "Tab");
       if (leftPage) {
         presses += 1;
         reachedEnd = true;
@@ -237,9 +242,11 @@ export const keyboardProbe: AccessibilityProbe = {
       else trace.record("embedded-part-skipped", `Stayed in ${stop.label} for ${plural(staying, "press", "presses")}, so the walk continued after it.`);
       staying = 0;
       const moved = await page.evaluate(focusNextAfter, { after: loop.map((entry) => entry.id), visited: [...visitedAt.keys()] });
+      await page.waitForTimeout(20);
       const next = moved ? (await page.evaluate(readFocus)).stop : null;
-      if (next === null) {
-        reachedEnd = true;
+      if (next === null || visitedAt.has(next.id)) {
+        reachedEnd = next === null;
+        if (next !== null) trace.record("pulled-back", `Focus was pulled back to ${next.label}, so the rest of the page could not be walked.`);
         break;
       }
       await visit(next);

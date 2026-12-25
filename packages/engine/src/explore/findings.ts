@@ -1,4 +1,4 @@
-import type { ElementHighlight, ExplorationFinding, FindingCategory, ProbeResult } from "@a11yforge/shared";
+import type { ElementHighlight, ExplorationFinding, FindingCategory, Fix, ProbeResult } from "@a11yforge/shared";
 import type { MeasuredBox } from "./page-tools.js";
 
 /**
@@ -102,6 +102,7 @@ function projectAxeRule(result: ProbeResult, ruleId: string, index: number): Exp
     problem: ruleId,
     affected: nodes.length,
     wcag: criteriaOf(first["tags"]),
+    fix: null,
   };
 }
 
@@ -121,9 +122,18 @@ function projectSingle(result: ProbeResult, category: FindingCategory, index: nu
     standardReferences: result.standardReferences,
     highlights: highlightsOf(result, result.evidence),
     problem: kind,
-    affected: result.evidence.length,
+    affected: affectedBy(result),
     wcag: PROBE_WCAG[kind] ?? [],
+    fix: null,
   };
+}
+
+/** Kinds whose evidence is the way focus went, not a list of affected elements. */
+const IS_PATH = new Set(["dialog-focus-escape", "keyboard-trap"]);
+
+/** How many elements have this problem. */
+export function affectedBy(result: ProbeResult): number {
+  return IS_PATH.has(result.evidence[0]?.kind ?? "") ? 1 : result.evidence.length;
 }
 
 const CATEGORY: Partial<Record<ProbeResult["status"], FindingCategory>> = {
@@ -133,17 +143,21 @@ const CATEGORY: Partial<Record<ProbeResult["status"], FindingCategory>> = {
   inconclusive: "not-tested",
 };
 
+/** Fixes that were tried and worked, for each check result by kind of problem. */
+export type FixesByResult = Map<ProbeResult, ReadonlyMap<string, Fix>>;
+
 /** Project probe results into human-readable findings. Pure and total. */
-export function projectFindings(results: ProbeResult[]): ExplorationFinding[] {
+export function projectFindings(results: ProbeResult[], fixes: FixesByResult = new Map()): ExplorationFinding[] {
   const findings: ExplorationFinding[] = [];
   for (const result of results) {
     const category = CATEGORY[result.status];
     if (category === undefined) continue;
     if (result.status === "failed" && result.probeId === "page-axe-scan") {
       const rules = new Set(result.evidence.filter((entry) => entry.kind === "axe-violation").map((entry) => entry.data["ruleId"] as string));
-      for (const rule of rules) findings.push(projectAxeRule(result, rule, findings.length));
+      for (const rule of rules) findings.push({ ...projectAxeRule(result, rule, findings.length), fix: fixes.get(result)?.get(rule) ?? null });
     } else {
-      findings.push(projectSingle(result, category, findings.length));
+      const finding = projectSingle(result, category, findings.length);
+      findings.push({ ...finding, fix: fixes.get(result)?.get(finding.problem) ?? null });
     }
   }
   return findings;

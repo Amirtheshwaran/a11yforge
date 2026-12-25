@@ -160,7 +160,7 @@ describe("projectFindings", () => {
     })]);
     assert.deepEqual(finding?.highlights.map((highlight) => highlight.label), ["close", "save", "help"]);
     assert.equal(finding?.problem, "dialog-focus-escape");
-    assert.equal(finding?.affected, 5);
+    assert.equal(finding?.affected, 1, "the way focus went is one problem, not five");
     assert.deepEqual(finding?.wcag, ["2.4.3"]);
   });
 

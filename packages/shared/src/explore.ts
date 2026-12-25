@@ -152,6 +152,43 @@ export const ElementHighlightSchema = z.object({
 
 export type ElementHighlight = z.infer<typeof ElementHighlightSchema>;
 
+/** One change to the page, shown as it is now and as it should be. */
+export const FixEditSchema = z.object({
+  /** The element or style rule that changes. */
+  selector: z.string(),
+  before: z.string(),
+  after: z.string(),
+  /** Words this change adds and where they came from. A guess needs a person to check it. */
+  words: z.object({ text: z.string(), from: z.string(), guessed: z.boolean() }).nullable().default(null),
+});
+
+export type FixEdit = z.infer<typeof FixEditSchema>;
+
+/**
+ * A change that was made to the live page in the browser, after which the check
+ * that found the problem ran again. Nothing is changed on the real website.
+ */
+export const FixSchema = z.object({
+  /** proven: every affected element now passes. partial: some do. */
+  status: z.enum(["proven", "partial"]),
+  /** What to change, in one plain sentence. */
+  summary: z.string().min(1),
+  edits: z.array(FixEditSchema).default([]),
+  /** Styles or script to add, exactly as tested. Empty when the edits are all there is. */
+  code: z.string().default(""),
+  language: z.enum(["css", "js"]).default("css"),
+  /** The page's own style rule that causes the problem, when there is one. */
+  cause: z.string().default(""),
+  fixed: z.number().int().min(1),
+  total: z.number().int().min(1),
+  /** What was run again after the change, and what happened. */
+  proof: z.array(z.string()).min(1),
+  /** Close-up captures, for changes people can see. */
+  images: z.object({ before: z.string(), after: z.string() }).nullable().default(null),
+});
+
+export type Fix = z.infer<typeof FixSchema>;
+
 export const ExplorationFindingSchema = z.object({
   findingId: z.string().min(1),
   category: FindingCategorySchema,
@@ -175,6 +212,8 @@ export const ExplorationFindingSchema = z.object({
   affected: z.number().int().min(0).default(0),
   /** WCAG success criteria it fails, for example "1.4.3". Empty for good-practice advice. */
   wcag: z.array(z.string()).default([]),
+  /** A tested fix, or null when a person has to decide what to do. */
+  fix: FixSchema.nullable().default(null),
 });
 
 export type ExplorationFinding = z.infer<typeof ExplorationFindingSchema>;
@@ -188,6 +227,7 @@ export const ExplorationStageSchema = z.enum([
   "exploring",
   "scanning",
   "interacting",
+  "fixing",
   "reviewing",
   "done",
 ]);
@@ -199,6 +239,7 @@ export const EXPLORATION_STAGE_LABELS: Record<ExplorationStage, string> = {
   exploring: "Exploring pages",
   scanning: "Testing accessibility",
   interacting: "Testing keyboard interactions",
+  fixing: "Trying fixes in the browser",
   reviewing: "Reviewing evidence",
   done: "Done",
 };
@@ -248,6 +289,12 @@ export const ExplorationRunSchema = z.object({
     screenshot: z.string().min(1),
     title: z.string(),
   })).optional(),
+  /** Elements that fail the automated rules on each page, before and after all of its fixes together. */
+  pageFixes: z.array(z.object({
+    pageUrl: z.string(),
+    before: z.number().int().min(0),
+    after: z.number().int().min(0),
+  })).default([]),
 });
 
 export type ExplorationRun = z.infer<typeof ExplorationRunSchema>;
@@ -319,7 +366,7 @@ export function summarizeExploration(run: ExplorationRun): ExplorationSummary {
 }
 
 /** Allow-listed exploration artifact names (screenshots + json only). */
-const EXPLORATION_ARTIFACT_PATTERN = /^(screenshot-[0-9]+\.png|exploration\.json)$/;
+const EXPLORATION_ARTIFACT_PATTERN = /^(screenshot-[0-9]+\.png|fix-[0-9]+-(before|after)\.png|exploration\.json)$/;
 
 export function isAllowedExplorationArtifactName(name: string): boolean {
   if (name === "" || name.length > 128) return false;

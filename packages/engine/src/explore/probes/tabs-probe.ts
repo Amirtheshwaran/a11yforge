@@ -1,15 +1,16 @@
+import type { Page } from "playwright";
 import type { ProbeResult } from "@a11yforge/shared";
 import type { ElementFacts } from "../page-tools.js";
 import { buildProbeResult, elementEvidence, listOf, newTraceRecorder, plural, type AccessibilityProbe } from "./types.js";
 
 /** Checks that every tab in a tab list has a name and can be reached with Tab or the arrow keys. */
 
-interface TabList {
+export interface TabList {
   tabs: (ElementFacts & { selected: boolean; focusable: boolean })[];
 }
 
 /** Runs inside the page. */
-function listTabs(): TabList[] {
+export function listTabs(): TabList[] {
   const MAX_LISTS = 4;
   const tools = window.__a11yforge;
   return tools.queryAll('[role="tablist"]').filter((list) => tools.isRendered(list)).slice(0, MAX_LISTS).map((list) => ({
@@ -21,6 +22,27 @@ function listTabs(): TabList[] {
         focusable: (tab as HTMLElement).tabIndex >= 0,
       })),
   }));
+}
+
+/** Tabs that neither the Tab key nor the arrow keys get to. */
+export async function findUnreachableTabs(page: Page, { tabs }: TabList): Promise<ElementFacts[]> {
+  const reached = new Set(tabs.filter((tab) => tab.focusable).map((tab) => tab.id));
+  const start = tabs.find((tab) => tab.focusable && tab.selected) ?? tabs.find((tab) => tab.focusable);
+  if (start !== undefined && reached.size < tabs.length) {
+    for (const key of ["ArrowRight", "ArrowDown"]) {
+      await page.evaluate((id) => (window.__a11yforge.byId(id) as HTMLElement | null)?.focus(), start.id);
+      for (let i = 0; i < tabs.length; i += 1) {
+        await page.keyboard.press(key);
+        await page.waitForTimeout(30);
+        const on = await page.evaluate(() => {
+          const el = window.__a11yforge.activeElement();
+          return el === null ? null : window.__a11yforge.idOf(el);
+        });
+        if (on !== null) reached.add(on);
+      }
+    }
+  }
+  return tabs.filter((tab) => !reached.has(tab.id));
 }
 
 const PROBE_ID = "tab-interface";
@@ -41,26 +63,10 @@ export const tabsProbe: AccessibilityProbe = {
     const unreachable: ElementFacts[] = [];
     let checked = 0;
 
-    for (const { tabs } of lists) {
+    for (const list of lists) {
       ctx.checkCancelled();
-      checked += tabs.length;
-      const reached = new Set(tabs.filter((tab) => tab.focusable).map((tab) => tab.id));
-      const start = tabs.find((tab) => tab.focusable && tab.selected) ?? tabs.find((tab) => tab.focusable);
-      if (start !== undefined && reached.size < tabs.length) {
-        for (const key of ["ArrowRight", "ArrowDown"]) {
-          await page.evaluate((id) => (window.__a11yforge.byId(id) as HTMLElement | null)?.focus(), start.id);
-          for (let i = 0; i < tabs.length; i += 1) {
-            await page.keyboard.press(key);
-            await page.waitForTimeout(30);
-            const on = await page.evaluate(() => {
-              const el = window.__a11yforge.activeElement();
-              return el === null ? null : window.__a11yforge.idOf(el);
-            });
-            if (on !== null) reached.add(on);
-          }
-        }
-      }
-      unreachable.push(...tabs.filter((tab) => !reached.has(tab.id)));
+      checked += list.tabs.length;
+      unreachable.push(...(await findUnreachableTabs(page, list)));
     }
 
     const results: ProbeResult[] = [];

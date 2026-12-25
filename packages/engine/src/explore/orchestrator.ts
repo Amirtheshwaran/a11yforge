@@ -4,11 +4,13 @@ import { chromium, type Browser, type Page } from "playwright";
 import {
   ExplorationPolicySchema,
   ExplorationRunSchema,
+  ExplorationStageSchema,
   type ExplorationEvent,
   type ExplorationLimitation,
   type ExplorationPolicy,
   type ExplorationRun,
   type ExplorationStage,
+  type Fix,
   type PageSurface,
   type ProbeResult,
   type WebTarget,
@@ -20,7 +22,9 @@ import {
   snapshotAbsoluteLinks,
   waitForStablePage,
 } from "./surface.js";
-import { projectFindings } from "./findings.js";
+import { affectedBy, projectFindings, type FixesByResult } from "./findings.js";
+import { fixBehavior } from "./fixes/behavior-fixes.js";
+import { fixRules } from "./fixes/rule-fixes.js";
 import { axeProbe } from "./probes/axe-probe.js";
 import { keyboardProbe } from "./probes/keyboard-probe.js";
 import { dialogProbe } from "./probes/dialog-probe.js";
@@ -59,14 +63,15 @@ export interface RunExplorationOptions {
   allowPrivate?: boolean;
   emit?: (event: Omit<ExplorationEvent, "eventId" | "runId" | "sequence" | "timestamp">) => void;
   signal?: AbortSignal;
+  /** Told why a fix could not be tried, for logs and tests. Visitors see a limitation instead. */
+  onFixError?: (reasons: string[]) => void;
 }
 
 function stageState(
   done: ExplorationStage[],
   current: ExplorationStage | null,
 ): ExplorationRun["stages"] {
-  const order: ExplorationStage[] = ["opening", "exploring", "scanning", "interacting", "reviewing", "done"];
-  return order.map((stage) => ({
+  return ExplorationStageSchema.options.map((stage) => ({
     stage,
     state: (done.includes(stage) ? "passed" : current === stage ? "running" : "pending") as
       | "pending"
@@ -109,11 +114,34 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
   const deadline = Date.now() + policy.maxDurationMs;
   const outOfTime = (): boolean => Date.now() >= deadline;
 
-  const finish = async (
-    partial: Omit<ExplorationRun, "stages"> & { stages?: ExplorationRun["stages"] },
-    stages: ExplorationRun["stages"],
-  ): Promise<ExplorationRun> => {
-    const run = ExplorationRunSchema.parse({ ...partial, stages, pageCaptures });
+  const pagesVisited: string[] = [];
+  const surfaces: PageSurface[] = [];
+  const probeResults: ProbeResult[] = [];
+  const limitations: ExplorationLimitation[] = [];
+  const screenshotNames: string[] = [];
+  const doneStages: ExplorationStage[] = [];
+  const fixes: FixesByResult = new Map();
+  const pageFixes: ExplorationRun["pageFixes"] = [];
+
+  /** Saves everything collected so far as the result of this run. */
+  const finish = async (state: ExplorationRun["state"], target: WebTarget, error: string | null = null): Promise<ExplorationRun> => {
+    const run = ExplorationRunSchema.parse({
+      runId: options.runId,
+      target,
+      state,
+      stages: stageState(doneStages, null),
+      pagesVisited,
+      surfaces,
+      probeResults,
+      findings: projectFindings(probeResults, fixes),
+      limitations,
+      screenshots: screenshotNames,
+      startedAt,
+      finishedAt: new Date().toISOString(),
+      error,
+      pageCaptures,
+      pageFixes,
+    });
     await writeFile(join(runDir, "exploration.json"), `${JSON.stringify(run, null, 2)}\n`, "utf8");
     return run;
   };
@@ -134,23 +162,8 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
       createdAt: startedAt,
       policy,
     };
-    return finish(
-      {
-        runId: options.runId,
-        target,
-        state: "FAILED",
-        pagesVisited: [],
-        surfaces: [],
-        probeResults: [],
-        findings: [],
-        limitations: [{ code: "invalid-target", message, pageUrl: options.entryUrl }],
-        screenshots: [],
-        startedAt,
-        finishedAt: new Date().toISOString(),
-        error: message,
-      },
-      stageState([], null),
-    );
+    limitations.push({ code: "invalid-target", message, pageUrl: options.entryUrl });
+    return finish("FAILED", target, message);
   }
 
   const target: WebTarget = {
@@ -163,14 +176,8 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
   };
 
   const guard = createTargetGuard({ allowPrivate: options.allowPrivate });
-  const pagesVisited: string[] = [];
-  const surfaces: PageSurface[] = [];
-  const probeResults: ProbeResult[] = [];
-  const limitations: ExplorationLimitation[] = [];
-  const screenshotNames: string[] = [];
   let screenshotCounter = 0;
   let reservedCaptures = 0;
-  const doneStages: ExplorationStage[] = [];
 
   let browser: Browser | null = null;
   try {
@@ -196,11 +203,13 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
     });
     const page = await context.newPage();
 
+    let capturing = 0;
     const captureScreenshot = async (target: Page, overview = false): Promise<string | null> => {
       const limit = policy.maxScreenshots - (overview ? 0 : reservedCaptures);
-      if (screenshotNames.length >= limit || outOfTime()) return null;
+      if (screenshotNames.length + capturing >= limit || outOfTime()) return null;
       const name = `screenshot-${screenshotCounter}.png`;
       screenshotCounter += 1;
+      capturing += 1;
       try {
         await target.screenshot({ path: join(runDir, name), timeout: Math.min(5000, Math.max(1, deadline - Date.now())) });
         screenshotNames.push(name);
@@ -208,7 +217,17 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
       } catch {
         if (overview) limitations.push({ code: "capture-failed", message: "The page opened, but its visual capture could not finish. Other recorded checks remain available.", pageUrl: target.url() });
         return null;
+      } finally {
+        capturing -= 1;
       }
+    };
+
+    let fixImages = 0;
+    const saveImages = async (before: Buffer, after: Buffer): Promise<Fix["images"]> => {
+      const names = { before: `fix-${fixImages}-before.png`, after: `fix-${fixImages}-after.png` };
+      fixImages += 1;
+      await Promise.all([writeFile(join(runDir, names.before), before), writeFile(join(runDir, names.after), after)]);
+      return names;
     };
 
     const capturePage = async (pageUrl: string): Promise<void> => {
@@ -328,108 +347,113 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
 
       // Probes run against live state, most observational first.
       reservedCaptures = Math.min(queue.length, Math.max(0, policy.maxPages - pagesVisited.length));
-      for (const probe of ALL_PROBES) {
-        checkCancelled();
-        if (outOfTime()) break;
-        if (!probe.applicable(surface)) continue;
-        emit(probe.id === "page-axe-scan" ? "scanning" : "interacting", "running", probe.doing);
-        let practiceTab: Page | null = null;
-        const openFresh = async (): Promise<Page> => {
-          await practiceTab?.close().catch(() => undefined);
+      let practiceTab: Page | null = null;
+      const closePracticeTab = async (): Promise<void> => {
+        await practiceTab?.close().catch(() => undefined);
+        practiceTab = null;
+      };
+      const probeCtx: ProbeContext = {
+        targetId: target.targetId,
+        page,
+        pageUrl: finalUrl,
+        surface,
+        maxTabSteps: policy.maxTabStepsPerPage,
+        captureScreenshot: () => captureScreenshot(practiceTab ?? page),
+        freshPage: async () => {
+          await closePracticeTab();
           practiceTab = await openPracticeTab(context, finalUrl, policy.navigationTimeoutMs);
           return practiceTab;
+        },
+        checkCancelled,
+        outOfTime,
+      };
+      const runProbes = async (probes: AccessibilityProbe[]): Promise<ProbeResult[]> => {
+        const results: ProbeResult[] = [];
+        for (const probe of probes) {
+          checkCancelled();
+          if (outOfTime()) break;
+          if (!probe.applicable(surface)) continue;
+          emit(probe.id === "page-axe-scan" ? "scanning" : "interacting", "running", probe.doing);
+          try {
+            results.push(...(await probe.execute(probe.pressesControls ? { ...probeCtx, page: await probeCtx.freshPage() } : { ...probeCtx, captureScreenshot: () => captureScreenshot(page) })));
+          } catch (error) {
+            if (error instanceof ExplorationCancelledError) throw error;
+            limitations.push({
+              code: "probe-error",
+              message: `One check (${probe.id}) could not finish on ${finalUrl}; its area is reported as untested rather than guessed.`,
+              pageUrl: finalUrl,
+            });
+          } finally {
+            if (probe.pressesControls) await closePracticeTab();
+          }
+        }
+        return results;
+      };
+      // Checks that only look, and checks that press things, use different tabs, so they can run side by side.
+      const found = (await Promise.all([
+        runProbes(ALL_PROBES.filter((probe) => !probe.pressesControls)),
+        runProbes(ALL_PROBES.filter((probe) => probe.pressesControls)),
+      ])).flat();
+      probeResults.push(...found);
+      const failed = found.filter((result) => result.status === "failed");
+
+      // Try a fix for everything that failed, and keep the ones that work.
+      const rules = failed.find((result) => result.probeId === "page-axe-scan");
+      const behaviors = failed.filter((result) => result !== rules);
+      const total = { before: behaviors.reduce((sum, result) => sum + affectedBy(result), 0), after: 0 };
+      total.after = total.before;
+      const unfinished: string[] = [];
+      if (failed.length > 0 && !outOfTime()) {
+        emit("fixing", "running", "Trying fixes in the browser and checking again.");
+        const fixAutomated = async (): Promise<void> => {
+          if (rules === undefined) return;
+          try {
+            const result = await fixRules({ page, saveImages, checkCancelled, outOfTime });
+            fixes.set(rules, result.fixes);
+            total.before += result.before;
+            total.after += result.after;
+          } catch (error) {
+            if (error instanceof ExplorationCancelledError) throw error;
+            unfinished.push(error instanceof Error ? error.message : "unknown");
+            total.before += rules.evidence.length;
+            total.after += rules.evidence.length;
+          }
         };
-        try {
-          const probeCtx: ProbeContext = {
-            targetId: target.targetId,
-            page: probe.pressesControls ? await openFresh() : page,
-            pageUrl: finalUrl,
-            surface,
-            maxTabSteps: policy.maxTabStepsPerPage,
-            captureScreenshot: () => captureScreenshot(practiceTab ?? page),
-            freshPage: openFresh,
-            checkCancelled,
-            outOfTime,
-          };
-          probeResults.push(...(await probe.execute(probeCtx)));
-        } catch (error) {
-          if (error instanceof ExplorationCancelledError) throw error;
-          limitations.push({
-            code: "probe-error",
-            message: `One check (${probe.id}) could not finish on ${finalUrl}; its area is reported as untested rather than guessed.`,
-            pageUrl: finalUrl,
-          });
-        } finally {
-          await (practiceTab as Page | null)?.close().catch(() => undefined);
+        const fixBehaviors = async (): Promise<void> => {
+          try {
+            const result = await fixBehavior({ ...probeCtx, saveImages }, behaviors);
+            for (const [source, fix] of result.fixes) {
+              fixes.set(source, new Map([[source.evidence[0]?.kind ?? "", fix]]));
+              total.after -= fix.fixed;
+            }
+            unfinished.push(...result.unfinished);
+          } finally {
+            await closePracticeTab();
+          }
+        };
+        await Promise.all([fixAutomated(), fixBehaviors()]);
+        if (unfinished.length > 0) {
+          limitations.push({ code: "fix-error", message: `Not every fix for ${finalUrl} could be tried out, so some problems are listed without one.`, pageUrl: finalUrl });
+          options.onFixError?.(unfinished);
         }
       }
-      if (!doneStages.includes("exploring")) doneStages.push("exploring");
-      if (!doneStages.includes("scanning")) doneStages.push("scanning");
-      if (!doneStages.includes("interacting")) doneStages.push("interacting");
+      pageFixes.push({ pageUrl: finalUrl, ...total });
+
+      for (const stage of ["exploring", "scanning", "interacting", "fixing"] as const) if (!doneStages.includes(stage)) doneStages.push(stage);
     }
 
     emit("reviewing", "running", "Reviewing the collected evidence.");
-    const findings = projectFindings(probeResults);
     doneStages.push("reviewing", "done");
     emit("done", "passed", `Test complete: ${pagesVisited.length} ${pagesVisited.length === 1 ? "page" : "pages"} tested.`);
-
-    return finish(
-      {
-        runId: options.runId,
-        target,
-        state: "COMPLETED",
-        pagesVisited,
-        surfaces,
-        probeResults,
-        findings,
-        limitations,
-        screenshots: screenshotNames,
-        startedAt,
-        finishedAt: new Date().toISOString(),
-        error: null,
-      },
-      stageState(doneStages, null),
-    );
+    return await finish("COMPLETED", target);
   } catch (error) {
     if (error instanceof ExplorationCancelledError) {
       emit("done", "skipped", "Test cancelled.");
-      return finish(
-        {
-          runId: options.runId,
-          target,
-          state: "CANCELLED",
-          pagesVisited,
-          surfaces,
-          probeResults,
-          findings: projectFindings(probeResults),
-          limitations,
-          screenshots: screenshotNames,
-          startedAt,
-          finishedAt: new Date().toISOString(),
-          error: null,
-        },
-        stageState(doneStages, null),
-      );
+      return await finish("CANCELLED", target);
     }
     const message = error instanceof Error ? error.message : "Exploration failed unexpectedly.";
     emit("done", "failed", message);
-    return finish(
-      {
-        runId: options.runId,
-        target,
-        state: "FAILED",
-        pagesVisited,
-        surfaces,
-        probeResults,
-        findings: projectFindings(probeResults),
-        limitations,
-        screenshots: screenshotNames,
-        startedAt,
-        finishedAt: new Date().toISOString(),
-        error: message,
-      },
-      stageState(doneStages, null),
-    );
+    return await finish("FAILED", target, message);
   } finally {
     // Never leave Chromium behind: cancelled, failed, or finished.
     await browser?.close().catch(() => undefined);
