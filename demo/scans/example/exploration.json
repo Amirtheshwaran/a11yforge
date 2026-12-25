@@ -4,12 +4,11 @@
     "targetId": "example",
     "entryUrl": "http://127.0.0.1:3002/",
     "normalizedUrl": "http://127.0.0.1:3002/",
-    "origin": "http://127.0.0.1:3002",
-    "createdAt": "2026-12-25T11:49:45.122Z",
+    "createdAt": "2026-12-25T13:46:46.941Z",
     "policy": {
       "maxPages": 1,
       "maxDurationMs": 120000,
-      "maxTabStepsPerPage": 80,
+      "maxTabStepsPerPage": 300,
       "maxScreenshots": 30,
       "navigationTimeoutMs": 20000
     }
@@ -285,14 +284,14 @@
           "action": "axe-scan-started",
           "detail": "Running automated accessibility checks in the page.",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T11:49:46.182Z"
+          "timestamp": "2026-12-25T13:46:48.063Z"
         },
         {
           "seq": 1,
           "action": "axe-scan-finished",
           "detail": "4 rules reported a problem.",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T11:49:46.515Z"
+          "timestamp": "2026-12-25T13:46:48.276Z"
         }
       ],
       "screenshots": [
@@ -300,8 +299,8 @@
         "screenshot-2.png"
       ],
       "standardReferences": [],
-      "startedAt": "2026-12-25T11:49:46.182Z",
-      "completedAt": "2026-12-25T11:49:46.633Z"
+      "startedAt": "2026-12-25T13:46:48.063Z",
+      "completedAt": "2026-12-25T13:46:48.367Z"
     },
     {
       "probeId": "keyboard-reach",
@@ -315,8 +314,8 @@
       "actionTrace": [],
       "screenshots": [],
       "standardReferences": [],
-      "startedAt": "2026-12-25T11:49:46.637Z",
-      "completedAt": "2026-12-25T11:49:46.639Z"
+      "startedAt": "2026-12-25T13:46:48.371Z",
+      "completedAt": "2026-12-25T13:46:48.372Z"
     },
     {
       "probeId": "keyboard-traversal",
@@ -333,69 +332,101 @@
           "action": "tab-step",
           "detail": "Focus moved to unnamed button.",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T11:49:46.672Z"
+          "timestamp": "2026-12-25T13:46:48.406Z"
         },
         {
           "seq": 1,
           "action": "tab-step",
           "detail": "Focus moved to button \"Increase quantity\".",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T11:49:46.699Z"
+          "timestamp": "2026-12-25T13:46:48.431Z"
         },
         {
           "seq": 2,
           "action": "tab-step",
           "detail": "Focus moved to field \"Full name\".",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T11:49:46.727Z"
+          "timestamp": "2026-12-25T13:46:48.460Z"
         },
         {
           "seq": 3,
           "action": "tab-step",
           "detail": "Focus moved to unnamed field.",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T11:49:46.755Z"
+          "timestamp": "2026-12-25T13:46:48.487Z"
         },
         {
           "seq": 4,
           "action": "tab-step",
           "detail": "Focus moved to button \"Place order\".",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T11:49:46.786Z"
+          "timestamp": "2026-12-25T13:46:48.512Z"
         },
         {
           "seq": 5,
           "action": "tab-step",
           "detail": "Focus moved to button \"Proceed to checkout\".",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T11:49:46.814Z"
+          "timestamp": "2026-12-25T13:46:48.538Z"
         },
         {
           "seq": 6,
           "action": "tab-step",
           "detail": "Focus moved to link \"Shipping info\".",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T11:49:46.845Z"
+          "timestamp": "2026-12-25T13:46:48.564Z"
         },
         {
           "seq": 7,
           "action": "tab-step",
           "detail": "Focus moved to link \"Help\".",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T11:49:46.876Z"
+          "timestamp": "2026-12-25T13:46:48.591Z"
         },
         {
           "seq": 8,
           "action": "reached-end",
           "detail": "Focus moved past the last control and out of the page.",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T11:49:46.902Z"
+          "timestamp": "2026-12-25T13:46:48.622Z"
         }
       ],
       "screenshots": [],
       "standardReferences": [],
-      "startedAt": "2026-12-25T11:49:46.640Z",
-      "completedAt": "2026-12-25T11:49:46.903Z"
+      "startedAt": "2026-12-25T13:46:48.373Z",
+      "completedAt": "2026-12-25T13:46:48.625Z"
+    },
+    {
+      "probeId": "page-axe-scan",
+      "targetId": "example",
+      "pageUrl": "http://127.0.0.1:3002/",
+      "status": "passed",
+      "title": "The automated rules found no problems in the \"Checkout\" dialog.",
+      "humanSummary": "No automated rule reported a problem. Rules like these catch common problems only, so this does not mean the page works for everyone.",
+      "severity": "info",
+      "evidence": [],
+      "actionTrace": [
+        {
+          "seq": 0,
+          "action": "axe-scan-started",
+          "detail": "Running automated accessibility checks in the page.",
+          "pageUrl": "http://127.0.0.1:3002/",
+          "timestamp": "2026-12-25T13:46:50.256Z"
+        },
+        {
+          "seq": 1,
+          "action": "axe-scan-finished",
+          "detail": "0 rules reported a problem.",
+          "pageUrl": "http://127.0.0.1:3002/",
+          "timestamp": "2026-12-25T13:46:50.427Z"
+        }
+      ],
+      "screenshots": [
+        "screenshot-3.png"
+      ],
+      "standardReferences": [],
+      "startedAt": "2026-12-25T13:46:50.256Z",
+      "completedAt": "2026-12-25T13:46:50.467Z"
     },
     {
       "probeId": "dialog-behavior",
@@ -435,7 +466,7 @@
               "viewportHeight": 720,
               "scrollY": 258
             },
-            "screenshot": "screenshot-3.png",
+            "screenshot": "screenshot-4.png",
             "dialog": {
               "selector": "#checkout-modal",
               "name": "Checkout",
@@ -488,7 +519,7 @@
               "viewportHeight": 720,
               "scrollY": 258
             },
-            "screenshot": "screenshot-3.png",
+            "screenshot": "screenshot-4.png",
             "dialog": {
               "selector": "#checkout-modal",
               "name": "Checkout",
@@ -540,7 +571,7 @@
               "viewportHeight": 720,
               "scrollY": 258
             },
-            "screenshot": "screenshot-3.png",
+            "screenshot": "screenshot-4.png",
             "dialog": {
               "selector": "#checkout-modal",
               "name": "Checkout",
@@ -571,31 +602,31 @@
           "action": "step",
           "detail": "Pressed Enter on button \"Proceed to checkout\", and the \"Checkout\" dialog opened.",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T11:49:48.568Z"
+          "timestamp": "2026-12-25T13:46:50.604Z"
         },
         {
           "seq": 1,
           "action": "step",
           "detail": "Pressed Tab through field \"Email for receipt\" and button \"Continue\".",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T11:49:48.568Z"
+          "timestamp": "2026-12-25T13:46:50.604Z"
         },
         {
           "seq": 2,
           "action": "step",
           "detail": "Pressed Tab again: focus moved to link \"Shipping info\", outside the dialog.",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T11:49:48.568Z"
+          "timestamp": "2026-12-25T13:46:50.604Z"
         }
       ],
       "screenshots": [
-        "screenshot-3.png"
+        "screenshot-4.png"
       ],
       "standardReferences": [
         "https://www.w3.org/WAI/WCAG22/Understanding/focus-order.html"
       ],
-      "startedAt": "2026-12-25T11:49:48.418Z",
-      "completedAt": "2026-12-25T11:49:48.568Z"
+      "startedAt": "2026-12-25T13:46:50.468Z",
+      "completedAt": "2026-12-25T13:46:50.604Z"
     },
     {
       "probeId": "dialog-behavior",
@@ -634,7 +665,7 @@
               "viewportHeight": 720,
               "scrollY": 258
             },
-            "screenshot": "screenshot-4.png",
+            "screenshot": "screenshot-5.png",
             "dialog": {
               "selector": "#checkout-modal",
               "name": "Checkout",
@@ -665,31 +696,31 @@
           "action": "step",
           "detail": "Pressed Enter on button \"Proceed to checkout\", and the \"Checkout\" dialog opened.",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T11:49:49.449Z"
+          "timestamp": "2026-12-25T13:46:51.484Z"
         },
         {
           "seq": 1,
           "action": "step",
           "detail": "Closed the dialog with button \"Close\".",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T11:49:49.449Z"
+          "timestamp": "2026-12-25T13:46:51.484Z"
         },
         {
           "seq": 2,
           "action": "step",
           "detail": "Looked for keyboard focus: no control had it.",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T11:49:49.449Z"
+          "timestamp": "2026-12-25T13:46:51.484Z"
         }
       ],
       "screenshots": [
-        "screenshot-4.png"
+        "screenshot-5.png"
       ],
       "standardReferences": [
         "https://www.w3.org/WAI/WCAG22/Understanding/focus-order.html"
       ],
-      "startedAt": "2026-12-25T11:49:48.418Z",
-      "completedAt": "2026-12-25T11:49:49.449Z"
+      "startedAt": "2026-12-25T13:46:50.468Z",
+      "completedAt": "2026-12-25T13:46:51.484Z"
     }
   ],
   "findings": [
@@ -1061,14 +1092,14 @@
       "severity": "critical",
       "probeId": "dialog-behavior",
       "screenshots": [
-        "screenshot-3.png"
+        "screenshot-4.png"
       ],
       "standardReferences": [
         "https://www.w3.org/WAI/WCAG22/Understanding/focus-order.html"
       ],
       "highlights": [
         {
-          "screenshot": "screenshot-3.png",
+          "screenshot": "screenshot-4.png",
           "x": 480,
           "y": 393.40625,
           "width": 320,
@@ -1079,7 +1110,7 @@
           "selector": "#checkout-modal-email"
         },
         {
-          "screenshot": "screenshot-3.png",
+          "screenshot": "screenshot-4.png",
           "x": 480,
           "y": 461.40625,
           "width": 320,
@@ -1090,7 +1121,7 @@
           "selector": "#checkout-modal-continue"
         },
         {
-          "screenshot": "screenshot-3.png",
+          "screenshot": "screenshot-4.png",
           "x": 360,
           "y": 668.15625,
           "width": 99.21875,
@@ -1111,7 +1142,7 @@
         "status": "proven",
         "summary": "Keep focus inside the dialog while it is open.",
         "edits": [],
-        "code": "// Keeps keyboard focus inside an open dialog, and gives it back when the dialog closes.\n// If you can change the dialog itself, <dialog> with showModal() does this without a script.\n(() => {\n  const DIALOGS = '[aria-modal=\"true\"]';\n  let current = null; // The dialog that is open now.\n  let opener = null; // The control that was used last, outside any dialog.\n  let blocked = []; // The rest of the page, while a dialog is open.\n\n  const isOpen = (dialog) => {\n    const box = dialog.getBoundingClientRect();\n    return dialog.checkVisibility({ opacityProperty: true, visibilityProperty: true })\n      && box.right > 0 && box.bottom > 0 && box.left < innerWidth && box.top < innerHeight;\n  };\n  const remember = ({ target }) => {\n    const control = target.closest?.(\"a, button, input, select, textarea, summary, [tabindex]\");\n    if (control && !control.closest(DIALOGS)) opener = control;\n  };\n  document.addEventListener(\"focusin\", remember);\n  document.addEventListener(\"click\", remember, true);\n\n  const update = () => {\n    const dialog = [...document.querySelectorAll(DIALOGS)].filter(isOpen).at(-1) ?? null;\n    if (dialog === current) return;\n    const closed = current;\n    current = dialog;\n    for (const element of blocked) element.inert = false;\n    blocked = [];\n    if (dialog) {\n      for (let part = dialog; part !== document.body && part.parentElement; part = part.parentElement) {\n        for (const other of part.parentElement.children) {\n          // An empty element is the backdrop. A click on it should still close the dialog.\n          const isEmpty = other.childElementCount === 0 && other.textContent.trim() === \"\";\n          if (other === part || other.inert || isEmpty) continue;\n          other.inert = true;\n          blocked.push(other);\n        }\n      }\n      if (dialog.contains(document.activeElement)) return;\n      for (const control of dialog.querySelectorAll(\"a[href], button, input, select, textarea, [tabindex]\")) {\n        control.focus();\n        if (control === document.activeElement) return;\n      }\n      return;\n    }\n    if (dialog || !opener?.isConnected) return;\n    if (document.activeElement === document.body || closed.contains(document.activeElement)) opener.focus();\n  };\n  new MutationObserver(update).observe(document.documentElement, {\n    subtree: true, childList: true, attributes: true, attributeFilter: [\"class\", \"style\", \"hidden\", \"open\", \"aria-hidden\"],\n  });\n  document.addEventListener(\"transitionend\", update);\n  document.addEventListener(\"animationend\", update);\n  update();\n})();",
+        "code": "// Keeps keyboard focus inside an open dialog, and gives it back when the dialog closes.\n// If you can change the dialog itself, <dialog> with showModal() does this without a script.\n(() => {\n  const DIALOGS = '[aria-modal=\"true\"]';\n  let current = null; // The dialog that is open now.\n  let opener = null; // The control that was used last, outside any dialog.\n  let blocked = []; // The rest of the page, while a dialog is open.\n\n  const isOpen = (dialog) => {\n    const box = dialog.getBoundingClientRect();\n    return dialog.checkVisibility({ opacityProperty: true, visibilityProperty: true })\n      && box.right > 0 && box.bottom > 0 && box.left < innerWidth && box.top < innerHeight;\n  };\n  const remember = ({ target }) => {\n    const control = target.closest?.(\"a, button, input, select, textarea, summary, [tabindex]\");\n    if (control && !control.closest(DIALOGS)) opener = control;\n  };\n  document.addEventListener(\"focusin\", remember);\n  document.addEventListener(\"click\", remember, true);\n\n  const update = () => {\n    const dialog = [...document.querySelectorAll(DIALOGS)].filter(isOpen).at(-1) ?? null;\n    if (dialog === current) return;\n    const closed = current;\n    current = dialog;\n    for (const element of blocked) element.inert = false;\n    blocked = [];\n    if (dialog) {\n      for (let part = dialog; part !== document.body && part.parentElement; part = part.parentElement) {\n        for (const other of part.parentElement.children) {\n          // An empty element is the backdrop. A click on it should still close the dialog.\n          const isBackdrop = other.childElementCount === 0 && other.textContent.trim() === \"\" && other.tabIndex < 0;\n          if (other === part || other.inert || isBackdrop) continue;\n          other.inert = true;\n          blocked.push(other);\n        }\n      }\n      if (dialog.contains(document.activeElement)) return;\n      for (const control of dialog.querySelectorAll(\"a[href], button, input, select, textarea, [tabindex]\")) {\n        control.focus();\n        if (control === document.activeElement) return;\n      }\n      return;\n    }\n    if (dialog || !opener?.isConnected) return;\n    if (document.activeElement === document.body || closed.contains(document.activeElement)) opener.focus();\n  };\n  new MutationObserver(update).observe(document.documentElement, {\n    subtree: true, childList: true, attributes: true, attributeFilter: [\"class\", \"style\", \"hidden\", \"open\", \"aria-hidden\"],\n  });\n  document.addEventListener(\"transitionend\", update);\n  document.addEventListener(\"animationend\", update);\n  update();\n})();",
         "language": "js",
         "cause": "",
         "fixed": 1,
@@ -1140,14 +1171,14 @@
       "severity": "moderate",
       "probeId": "dialog-behavior",
       "screenshots": [
-        "screenshot-4.png"
+        "screenshot-5.png"
       ],
       "standardReferences": [
         "https://www.w3.org/WAI/WCAG22/Understanding/focus-order.html"
       ],
       "highlights": [
         {
-          "screenshot": "screenshot-4.png",
+          "screenshot": "screenshot-5.png",
           "x": 495.15625,
           "y": 577.15625,
           "width": 209.375,
@@ -1168,7 +1199,7 @@
         "status": "proven",
         "summary": "Send focus back to the control that opened the dialog.",
         "edits": [],
-        "code": "// Keeps keyboard focus inside an open dialog, and gives it back when the dialog closes.\n// If you can change the dialog itself, <dialog> with showModal() does this without a script.\n(() => {\n  const DIALOGS = '[aria-modal=\"true\"]';\n  let current = null; // The dialog that is open now.\n  let opener = null; // The control that was used last, outside any dialog.\n  let blocked = []; // The rest of the page, while a dialog is open.\n\n  const isOpen = (dialog) => {\n    const box = dialog.getBoundingClientRect();\n    return dialog.checkVisibility({ opacityProperty: true, visibilityProperty: true })\n      && box.right > 0 && box.bottom > 0 && box.left < innerWidth && box.top < innerHeight;\n  };\n  const remember = ({ target }) => {\n    const control = target.closest?.(\"a, button, input, select, textarea, summary, [tabindex]\");\n    if (control && !control.closest(DIALOGS)) opener = control;\n  };\n  document.addEventListener(\"focusin\", remember);\n  document.addEventListener(\"click\", remember, true);\n\n  const update = () => {\n    const dialog = [...document.querySelectorAll(DIALOGS)].filter(isOpen).at(-1) ?? null;\n    if (dialog === current) return;\n    const closed = current;\n    current = dialog;\n    for (const element of blocked) element.inert = false;\n    blocked = [];\n    if (dialog) {\n      for (let part = dialog; part !== document.body && part.parentElement; part = part.parentElement) {\n        for (const other of part.parentElement.children) {\n          // An empty element is the backdrop. A click on it should still close the dialog.\n          const isEmpty = other.childElementCount === 0 && other.textContent.trim() === \"\";\n          if (other === part || other.inert || isEmpty) continue;\n          other.inert = true;\n          blocked.push(other);\n        }\n      }\n      if (dialog.contains(document.activeElement)) return;\n      for (const control of dialog.querySelectorAll(\"a[href], button, input, select, textarea, [tabindex]\")) {\n        control.focus();\n        if (control === document.activeElement) return;\n      }\n      return;\n    }\n    if (dialog || !opener?.isConnected) return;\n    if (document.activeElement === document.body || closed.contains(document.activeElement)) opener.focus();\n  };\n  new MutationObserver(update).observe(document.documentElement, {\n    subtree: true, childList: true, attributes: true, attributeFilter: [\"class\", \"style\", \"hidden\", \"open\", \"aria-hidden\"],\n  });\n  document.addEventListener(\"transitionend\", update);\n  document.addEventListener(\"animationend\", update);\n  update();\n})();",
+        "code": "// Keeps keyboard focus inside an open dialog, and gives it back when the dialog closes.\n// If you can change the dialog itself, <dialog> with showModal() does this without a script.\n(() => {\n  const DIALOGS = '[aria-modal=\"true\"]';\n  let current = null; // The dialog that is open now.\n  let opener = null; // The control that was used last, outside any dialog.\n  let blocked = []; // The rest of the page, while a dialog is open.\n\n  const isOpen = (dialog) => {\n    const box = dialog.getBoundingClientRect();\n    return dialog.checkVisibility({ opacityProperty: true, visibilityProperty: true })\n      && box.right > 0 && box.bottom > 0 && box.left < innerWidth && box.top < innerHeight;\n  };\n  const remember = ({ target }) => {\n    const control = target.closest?.(\"a, button, input, select, textarea, summary, [tabindex]\");\n    if (control && !control.closest(DIALOGS)) opener = control;\n  };\n  document.addEventListener(\"focusin\", remember);\n  document.addEventListener(\"click\", remember, true);\n\n  const update = () => {\n    const dialog = [...document.querySelectorAll(DIALOGS)].filter(isOpen).at(-1) ?? null;\n    if (dialog === current) return;\n    const closed = current;\n    current = dialog;\n    for (const element of blocked) element.inert = false;\n    blocked = [];\n    if (dialog) {\n      for (let part = dialog; part !== document.body && part.parentElement; part = part.parentElement) {\n        for (const other of part.parentElement.children) {\n          // An empty element is the backdrop. A click on it should still close the dialog.\n          const isBackdrop = other.childElementCount === 0 && other.textContent.trim() === \"\" && other.tabIndex < 0;\n          if (other === part || other.inert || isBackdrop) continue;\n          other.inert = true;\n          blocked.push(other);\n        }\n      }\n      if (dialog.contains(document.activeElement)) return;\n      for (const control of dialog.querySelectorAll(\"a[href], button, input, select, textarea, [tabindex]\")) {\n        control.focus();\n        if (control === document.activeElement) return;\n      }\n      return;\n    }\n    if (dialog || !opener?.isConnected) return;\n    if (document.activeElement === document.body || closed.contains(document.activeElement)) opener.focus();\n  };\n  new MutationObserver(update).observe(document.documentElement, {\n    subtree: true, childList: true, attributes: true, attributeFilter: [\"class\", \"style\", \"hidden\", \"open\", \"aria-hidden\"],\n  });\n  document.addEventListener(\"transitionend\", update);\n  document.addEventListener(\"animationend\", update);\n  update();\n})();",
         "language": "js",
         "cause": "",
         "fixed": 1,
@@ -1182,29 +1213,29 @@
       }
     }
   ],
-  "limitations": [],
+  "limitations": [
+    {
+      "code": "not-pressed",
+      "message": "1 button was not pressed, because it may do something for real: \"Place order\". Try it yourself with the keyboard.",
+      "pageUrl": "http://127.0.0.1:3002/"
+    }
+  ],
   "screenshots": [
     "screenshot-0.png",
     "screenshot-1.png",
     "screenshot-2.png",
     "screenshot-3.png",
-    "screenshot-4.png"
+    "screenshot-4.png",
+    "screenshot-5.png"
   ],
-  "startedAt": "2026-12-25T11:49:45.122Z",
-  "finishedAt": "2026-12-25T11:49:53.932Z",
+  "startedAt": "2026-12-25T13:46:46.941Z",
+  "finishedAt": "2026-12-25T13:46:55.754Z",
   "error": null,
   "pageCaptures": [
     {
       "pageUrl": "http://127.0.0.1:3002/",
       "screenshot": "screenshot-0.png",
       "title": "Broken Shop — A11yForge fixture"
-    }
-  ],
-  "pageFixes": [
-    {
-      "pageUrl": "http://127.0.0.1:3002/",
-      "before": 6,
-      "after": 0
     }
   ]
 }

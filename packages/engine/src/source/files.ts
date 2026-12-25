@@ -12,7 +12,8 @@ export const isAside = (file: string): boolean => /(?:^|\/)(?:__tests__|__mocks_
 /** Installed or built. A folder whose name starts with a dot belongs to a tool, except for this one. */
 const NOT_WRITTEN_HERE = /(?:^|\/)(?:node_modules|bower_components|jspm_packages|vendor|venv|site-packages|dist|build|out|target|coverage|_site|tmp|logs?|\.(?!vitepress\/)[^/]+)\//i;
 
-export const isSourceFile = (file: string): boolean => (MARKUP.test(file) || STYLES.test(file)) && !REPEATS.test(file) && !NOT_WRITTEN_HERE.test(file);
+/** Names with a line break in them could change what a patch means. */
+export const isSourceFile = (file: string): boolean => (MARKUP.test(file) || STYLES.test(file)) && !REPEATS.test(file) && !NOT_WRITTEN_HERE.test(file) && !/\p{Cc}/u.test(file);
 
 export interface SourceFiles {
   /** The text of each file, by its path from the top of the project. */

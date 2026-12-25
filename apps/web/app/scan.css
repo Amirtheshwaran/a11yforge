@@ -66,7 +66,7 @@ a.solid-button, a.solid-button:hover { color: var(--bg); text-decoration: none; 
 .problem-head h3 button { display: grid; grid-template-columns: 52px minmax(0, 1fr); column-gap: 16px; align-items: baseline; width: 100%; padding: 0; border: 0; background: none; color: var(--ink); font: 400 22px/1.3 var(--serif); letter-spacing: -.015em; text-align: left; cursor: pointer; }
 .problem-head h3 button::after { content: ""; position: absolute; inset: 0; }
 .problem-head h3 button:focus-visible { outline: none; }
-.problem-head h3 button:focus-visible::after { outline: 2px solid #fff; outline-offset: -2px; border-radius: var(--radius-control); }
+.problem-head h3 button:focus-visible::after { outline: 2px solid #fff; outline-offset: 0; inset: -1px -10px 0; border-radius: var(--radius-control); }
 .problem-number { color: var(--amber); font: 500 15px var(--sans); font-variant-numeric: tabular-nums; }
 .problem-head > svg { grid-column: 4; grid-row: 1; width: 22px; height: 22px; color: var(--ink-faint); transition: transform 180ms ease; }
 .problem-head:hover > svg { color: var(--ink); }

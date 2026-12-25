@@ -31,6 +31,11 @@ describe("reading the source of a website", () => {
     assert.deepEqual(await names(), ["app/a.html"]);
   });
 
+  it("leaves out names that could pass for more than one line in a patch", async () => {
+    await write({ "a.html": "<p>", "b\n+++ c.html": "<p>", "d\te.html": "<p>", "f g.html": "<p>" });
+    assert.deepEqual(await names(), ["a.html", "f g.html"]);
+  });
+
   it("never follows a link out of the folder", async () => {
     const outside = await mkdtemp(join(tmpdir(), "a11yforge-outside-"));
     try {

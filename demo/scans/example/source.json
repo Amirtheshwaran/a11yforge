@@ -1,7 +1,7 @@
 {
   "repository": "Amirtheshwaran/a11yforge",
-  "revision": "f5ec2bf9d67663658801334dcb9357e2407a49a1",
-  "files": 179,
+  "revision": "2dae35229034b3eade1b341a118c2bcdf27f32a3",
+  "files": 184,
   "complete": true,
   "problems": [
     {
@@ -20,7 +20,7 @@
             "from": "its class name in the code (quantity-decrement)",
             "guessed": true
           },
-          "url": "https://github.com/Amirtheshwaran/a11yforge/blob/f5ec2bf9d67663658801334dcb9357e2407a49a1/fixtures/broken-shop/src/App.tsx#L31"
+          "url": "https://github.com/Amirtheshwaran/a11yforge/blob/2dae35229034b3eade1b341a118c2bcdf27f32a3/fixtures/broken-shop/src/App.tsx#L31"
         }
       ]
     },
@@ -36,7 +36,7 @@
           "note": "",
           "sure": true,
           "words": null,
-          "url": "https://github.com/Amirtheshwaran/a11yforge/blob/f5ec2bf9d67663658801334dcb9357e2407a49a1/fixtures/broken-shop/src/styles.css#L77"
+          "url": "https://github.com/Amirtheshwaran/a11yforge/blob/2dae35229034b3eade1b341a118c2bcdf27f32a3/fixtures/broken-shop/src/styles.css#L77"
         }
       ]
     },
@@ -56,7 +56,7 @@
             "from": "the page's title",
             "guessed": true
           },
-          "url": "https://github.com/Amirtheshwaran/a11yforge/blob/f5ec2bf9d67663658801334dcb9357e2407a49a1/fixtures/broken-shop/src/App.tsx#L24"
+          "url": "https://github.com/Amirtheshwaran/a11yforge/blob/2dae35229034b3eade1b341a118c2bcdf27f32a3/fixtures/broken-shop/src/App.tsx#L24"
         }
       ]
     },
@@ -72,7 +72,7 @@
           "note": "",
           "sure": true,
           "words": null,
-          "url": "https://github.com/Amirtheshwaran/a11yforge/blob/f5ec2bf9d67663658801334dcb9357e2407a49a1/fixtures/broken-shop/src/App.tsx#L68"
+          "url": "https://github.com/Amirtheshwaran/a11yforge/blob/2dae35229034b3eade1b341a118c2bcdf27f32a3/fixtures/broken-shop/src/App.tsx#L68"
         },
         {
           "file": "fixtures/broken-shop/src/App.tsx",
@@ -86,7 +86,7 @@
             "from": "the words next to it",
             "guessed": false
           },
-          "url": "https://github.com/Amirtheshwaran/a11yforge/blob/f5ec2bf9d67663658801334dcb9357e2407a49a1/fixtures/broken-shop/src/App.tsx#L69"
+          "url": "https://github.com/Amirtheshwaran/a11yforge/blob/2dae35229034b3eade1b341a118c2bcdf27f32a3/fixtures/broken-shop/src/App.tsx#L69"
         }
       ]
     },
@@ -102,7 +102,7 @@
           "note": "",
           "sure": true,
           "words": null,
-          "url": "https://github.com/Amirtheshwaran/a11yforge/blob/f5ec2bf9d67663658801334dcb9357e2407a49a1/fixtures/broken-shop/src/App.tsx#L91"
+          "url": "https://github.com/Amirtheshwaran/a11yforge/blob/2dae35229034b3eade1b341a118c2bcdf27f32a3/fixtures/broken-shop/src/App.tsx#L91"
         }
       ]
     },
@@ -118,7 +118,7 @@
           "note": "",
           "sure": true,
           "words": null,
-          "url": "https://github.com/Amirtheshwaran/a11yforge/blob/f5ec2bf9d67663658801334dcb9357e2407a49a1/fixtures/broken-shop/src/App.tsx#L91"
+          "url": "https://github.com/Amirtheshwaran/a11yforge/blob/2dae35229034b3eade1b341a118c2bcdf27f32a3/fixtures/broken-shop/src/App.tsx#L91"
         }
       ]
     }
