@@ -151,6 +151,20 @@ export function problemsOf(run: Pick<ExplorationRun, "findings">): Problem[] {
     .map((problem, index) => ({ ...problem, number: index + 1 }));
 }
 
+/** What came of the fix, in a few words. */
+export function statusTextOf({ status, fix, fixed, affected }: Problem): string {
+  if (status === "unknown") return "";
+  if (fix === null || status === "person") return "A person has to decide.";
+  if (fix.byOthers) return status === "fixed" ? "The other fixes solve this too." : `The other fixes solve ${fixed} of ${affected}.`;
+  return status === "fixed" ? "Fix tested. It works." : `Fix tested. It solves ${fixed} of ${affected}.`;
+}
+
+/** "4 places on 2 pages: /new (3), / (1)" */
+export function placesOf({ affected, pages }: Problem): string {
+  const places = plural(affected, "place");
+  return pages.length < 2 ? places : `${places} on ${pages.length} pages: ${pages.map((page) => `${pageNameOf(page.url)} (${page.affected})`).join(", ")}`;
+}
+
 /** Capturing a page or recording an inconclusive probe is not a completed check. */
 export function hasCompletedChecks(run: Pick<ExplorationRun, "probeResults">): boolean {
   return run.probeResults.some(({ status }) => status === "passed" || status === "failed");

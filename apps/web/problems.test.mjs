@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { ExplorationFindingSchema } from "@a11yforge/shared";
-import { headlineOf, kindOf, limitsOf, pageNameOf, problemsOf } from "./lib/problems.ts";
+import { headlineOf, kindOf, limitsOf, pageNameOf, placesOf, problemsOf, statusTextOf } from "./lib/problems.ts";
 
 const SITE = "https://shop.test";
 const BOX = { screenshot: "one.png", x: 10, y: 10, width: 50, height: 20, viewportWidth: 1280, viewportHeight: 720, label: "image", selector: "img" };
@@ -99,6 +99,27 @@ describe("the list of problems", () => {
     assert.equal(kindOf({ problem: "", findingId: "page-axe-scan-color-contrast-3" }), "color-contrast");
     assert.equal(kindOf({ problem: "label", findingId: "x" }), "label");
     assert.equal(kindOf({ problem: "", findingId: "dialog-behavior-1" }), "");
+  });
+});
+
+describe("the words for one problem", () => {
+  const one = (...findings) => list(...findings)[0];
+
+  it("say what came of the fix", () => {
+    const partial = fix({ status: "partial", fixed: 8, total: 15 });
+    const others = { edits: [], code: "" };
+    assert.equal(statusTextOf(one(finding("label", "/", { fix: fix() }))), "Fix tested. It works.");
+    assert.equal(statusTextOf(one(finding("label", "/", { affected: 15, fix: partial }))), "Fix tested. It solves 8 of 15.");
+    assert.equal(statusTextOf(one(finding("region", "/", { fix: fix(others) }))), "The other fixes solve this too.");
+    assert.equal(statusTextOf(one(finding("region", "/", { affected: 15, fix: { ...partial, ...others } }))), "The other fixes solve 8 of 15.");
+    assert.equal(statusTextOf(one(finding("label", "/"))), "A person has to decide.");
+    assert.equal(statusTextOf(one(finding("", "/", { affected: 0 }))), "");
+  });
+
+  it("say where it is", () => {
+    assert.equal(placesOf(one(finding("label", "/"))), "1 place");
+    assert.equal(placesOf(one(finding("label", "/", { affected: 4 }))), "4 places");
+    assert.equal(placesOf(one(finding("label", "/", { affected: 1 }), finding("label", "/new", { affected: 3 }))), "4 places on 2 pages: /new (3), / (1)");
   });
 });
 
