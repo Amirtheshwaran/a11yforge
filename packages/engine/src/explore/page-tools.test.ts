@@ -1,0 +1,92 @@
+import { after, before, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { chromium, type Browser, type Page } from "playwright";
+import { installPageTools } from "./page-tools.js";
+import { pageOf } from "./test-support.js";
+
+/** The helpers every probe relies on, checked against real browser elements. */
+describe("page tools", () => {
+  let browser: Browser;
+  let page: Page;
+  before(async () => {
+    browser = await chromium.launch();
+    const context = await browser.newContext();
+    await context.addInitScript(installPageTools);
+    page = await context.newPage();
+    await page.goto("about:blank");
+  });
+  after(() => browser.close());
+  const show = async (body: string): Promise<void> => {
+    await page.setContent(pageOf(body));
+  };
+
+  it("gives every element a selector that finds exactly that element", async () => {
+    await show(`<div id="same"><b>1</b></div><div id="same"><b>2</b></div><p id=":r5:"><i>3</i><i>4</i></p>
+      <section id="real"><a href="#">5</a><a href="#">6</a></section>`);
+    const wrong = await page.evaluate(() => {
+      const tools = window.__a11yforge;
+      return Array.from(document.querySelectorAll("*")).filter((el) => tools.find(tools.selectorOf(el)) !== el).map((el) => el.outerHTML);
+    });
+    assert.deepEqual(wrong, []);
+    const selectors = await page.evaluate(() => Array.from(document.querySelectorAll("a, i")).map((el) => window.__a11yforge.selectorOf(el)));
+    assert.equal(selectors.at(-1), "#real > a:nth-of-type(2)");
+    assert.ok(selectors.every((selector) => !selector.includes("r5")), "generated ids change on every load");
+  });
+
+  it("finds elements inside open shadow roots", async () => {
+    await show(`<div id="host"></div>`);
+    const result = await page.evaluate(() => {
+      const root = document.querySelector("#host")!.attachShadow({ mode: "open" });
+      root.innerHTML = `<button>One</button><button>Two</button>`;
+      const second = root.querySelectorAll("button")[1]!;
+      second.focus();
+      const tools = window.__a11yforge;
+      const selector = tools.selectorOf(second);
+      return { selector, found: tools.find(selector) === second, focused: tools.activeElement() === second, stops: tools.tabStops().length };
+    });
+    assert.deepEqual(result, { selector: "#host >>> button:nth-of-type(2)", found: true, focused: true, stops: 2 });
+  });
+
+  it("reads the name a screen reader would announce", async () => {
+    await show(`
+      <button data-n="Close"><svg><title>Close</title></svg></button>
+      <a href="#" data-n="Team photo"><img alt="Team photo" src="data:,"></a>
+      <button data-n=""><span aria-hidden="true">×</span></button>
+      <label>Email <input data-n="Email"></label>
+      <span id="l1">Search</span><input aria-labelledby="l1" data-n="Search">
+      <input placeholder="Your city" data-n="Your city">
+      <input type="submit" data-n="Submit">
+      <iframe title="Map" data-n="Map"></iframe>`);
+    const names = await page.evaluate(() => Array.from(document.querySelectorAll("[data-n]"))
+      .map((el) => [el.getAttribute("data-n"), window.__a11yforge.nameOf(el)]));
+    for (const [expected, actual] of names) assert.equal(actual, expected);
+    assert.equal(names.length, 8);
+  });
+
+  it("says when a control has no name, and does not read a dialog's contents as its name", async () => {
+    await show(`<button data-l="unnamed button"></button> <a href="#" data-l="unnamed link"><img src="data:,"></a> <p data-l='p "Words"'>Words</p>
+      <dialog open data-l="unnamed dialog"><h2>Heading</h2><p>Contents</p></dialog>
+      <dialog open aria-label="Search" data-l='dialog "Search"'><p>Contents</p></dialog>
+      <nav data-l="navigation"><a href="#">Home</a></nav>`);
+    const labels = await page.evaluate(() => Array.from(document.querySelectorAll("[data-l]"))
+      .map((el) => [el.getAttribute("data-l"), window.__a11yforge.describe(el).label]));
+    for (const [expected, actual] of labels) assert.equal(actual, expected);
+  });
+
+  it("knows what is on screen, floated content included", async () => {
+    await show(`<a href="#" id="floated" style="display:block"><span style="float:left">Words</span></a>
+      <a href="#" id="empty"></a><a href="#" id="invisible" style="visibility:hidden">Words</a><a href="#" id="plain">Words</a>`);
+    const rendered = await page.evaluate(() => ["floated", "empty", "invisible", "plain"]
+      .filter((id) => window.__a11yforge.isRendered(document.querySelector(`#${id}`)!)));
+    assert.deepEqual(rendered, ["floated", "plain"]);
+  });
+
+  it("lists what Tab reaches: one stop per radio group, nothing disabled, inert or folded away", async () => {
+    await show(`<a href="#">a</a><button disabled>b</button><fieldset disabled><input aria-label="c"></fieldset>
+      <input type="radio" name="g" aria-label="d"><input type="radio" name="g" aria-label="e">
+      <div inert><button>f</button></div><details><summary>g</summary><button>h</button></details>
+      <div tabindex="0">i</div><div tabindex="-1">j</div>`);
+    const stops = await page.evaluate(() => window.__a11yforge.tabStops().map((el) => window.__a11yforge.nameOf(el)));
+    assert.deepEqual(stops, ["a", "d", "g", "i"]);
+  });
+});

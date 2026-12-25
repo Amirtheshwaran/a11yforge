@@ -20,9 +20,9 @@ export const ExplorationPolicySchema = z.object({
   /** Total wall-clock budget for the whole exploration. */
   maxDurationMs: z.number().int().min(5_000).max(600_000).default(120_000),
   /** Maximum Tab steps per page in the keyboard traversal probe. */
-  maxTabStepsPerPage: z.number().int().min(1).max(100).default(25),
+  maxTabStepsPerPage: z.number().int().min(1).max(200).default(80),
   /** Maximum screenshots retained for the run. */
-  maxScreenshots: z.number().int().min(0).max(25).default(8),
+  maxScreenshots: z.number().int().min(0).max(60).default(30),
   /** Maximum per-navigation timeout. */
   navigationTimeoutMs: z.number().int().min(1_000).max(120_000).default(20_000),
 });
@@ -43,84 +43,22 @@ export const WebTargetSchema = z.object({
 export type WebTarget = z.infer<typeof WebTargetSchema>;
 
 // ---------------------------------------------------------------------------
-// Element references (target-independent, derived from live page state)
+// Page surface (what a page offers to test)
 // ---------------------------------------------------------------------------
-
-export const ElementRefSchema = z.object({
-  /** ARIA role or tag-derived role as exposed by the browser. */
-  role: z.string().min(1),
-  /** Accessible name computed by the browser, empty when unnamed. */
-  accessibleName: z.string().default(""),
-  /** Element id when present in the live DOM. */
-  elementId: z.string().default(""),
-  /** First stable data-* attribute (name=value) when present. */
-  dataAttribute: z.string().default(""),
-  /** Tag name, uppercase as reported by the DOM. */
-  tagName: z.string().min(1),
-  /** Ordinal among equivalent (same role+name) elements on the page. */
-  ordinal: z.number().int().min(0),
-  /** Bounded outerHTML fingerprint (truncated, never a full subtree). */
-  fingerprint: z.string().default(""),
-  /** DOM path fallback (e.g. body > main > button:nth-of-type(2)). */
-  domPath: z.string().default(""),
-  /** Selector generated from live state, only for reproducing an action. */
-  replaySelector: z.string().default(""),
-  /** Viewport-relative bounding box when measurable. */
-  boundingBox: z
-    .object({
-      x: z.number(),
-      y: z.number(),
-      width: z.number(),
-      height: z.number(),
-    })
-    .nullable()
-    .default(null),
-  /** True when the element is exposed to assistive technology. */
-  exposed: z.boolean().default(true),
-  disabled: z.boolean().default(false),
-  tabIndex: z.number().int().nullable().default(null),
-});
-
-export type ElementRef = z.infer<typeof ElementRefSchema>;
-
-// ---------------------------------------------------------------------------
-// Page surface (generic interaction surface discovered from runtime semantics)
-// ---------------------------------------------------------------------------
-
-export const SurfaceControlSchema = z.object({
-  ref: ElementRefSchema,
-  ariaExpanded: z.string().nullable().default(null),
-  ariaControls: z.string().nullable().default(null),
-  ariaHaspopup: z.string().nullable().default(null),
-  ariaSelected: z.string().nullable().default(null),
-  required: z.boolean().default(false),
-  invalid: z.boolean().default(false),
-  describedBy: z.string().default(""),
-  inputType: z.string().default(""),
-});
-
-export type SurfaceControl = z.infer<typeof SurfaceControlSchema>;
 
 export const PageSurfaceSchema = z.object({
   pageUrl: z.string().min(1),
   finalUrl: z.string().min(1),
   title: z.string().default(""),
-  headingCount: z.number().int().min(0),
   headings: z
     .array(z.object({ level: z.number().int(), name: z.string() }))
     .default([]),
-  landmarkRoles: z.array(z.string()).default([]),
   linkCount: z.number().int().min(0),
   buttonCount: z.number().int().min(0),
-  controls: z.array(SurfaceControlSchema).default([]),
   dialogCount: z.number().int().min(0),
-  dialogs: z.array(ElementRefSchema).default([]),
-  tablistCount: z.number().int().min(0),
   tabCount: z.number().int().min(0),
-  menuCount: z.number().int().min(0),
   disclosureCount: z.number().int().min(0),
   keyboardOrderSize: z.number().int().min(0),
-  sameOriginLinkCount: z.number().int().min(0),
 });
 
 export type PageSurface = z.infer<typeof PageSurfaceSchema>;
@@ -231,6 +169,12 @@ export const ExplorationFindingSchema = z.object({
   standardReferences: z.array(z.string()).default([]),
   /** Measured element geometry; empty when nothing was measurable. */
   highlights: z.array(ElementHighlightSchema).default([]),
+  /** What kind of problem this is: an axe rule id or a probe evidence kind. */
+  problem: z.string().default(""),
+  /** How many elements have it. */
+  affected: z.number().int().min(0).default(0),
+  /** WCAG success criteria it fails, for example "1.4.3". Empty for good-practice advice. */
+  wcag: z.array(z.string()).default([]),
 });
 
 export type ExplorationFinding = z.infer<typeof ExplorationFindingSchema>;
@@ -375,7 +319,7 @@ export function summarizeExploration(run: ExplorationRun): ExplorationSummary {
 }
 
 /** Allow-listed exploration artifact names (screenshots + json only). */
-const EXPLORATION_ARTIFACT_PATTERN = /^(screenshot-[0-9]+\.png|exploration\.json|surface-[0-9]+\.json)$/;
+const EXPLORATION_ARTIFACT_PATTERN = /^(screenshot-[0-9]+\.png|exploration\.json)$/;
 
 export function isAllowedExplorationArtifactName(name: string): boolean {
   if (name === "" || name.length > 128) return false;

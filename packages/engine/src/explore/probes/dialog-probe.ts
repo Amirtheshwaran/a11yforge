@@ -1,225 +1,312 @@
+import type { Page } from "playwright";
+import type { ProbeResult } from "@a11yforge/shared";
+import type { ElementFacts } from "../page-tools.js";
 import {
   buildProbeResult,
+  elementEvidence,
+  listOf,
   newTraceRecorder,
+  plural,
   type AccessibilityProbe,
   type ProbeContext,
 } from "./types.js";
-import { describeActiveElement } from "./keyboard-probe.js";
 
 /**
- * Phase 8 — dialog probe.
+ * Opens dialogs the way a keyboard user would and checks that they can be used.
  *
- * Runs ONLY when a dialog is actually present in live page state (discovered
- * in the surface or opened by an earlier safe interaction). It never searches
- * for the word "modal" and never clicks anything to conjure one. Modal
- * dialogs (aria-modal or natively modal <dialog>) must contain focus and
- * carry an accessible name; anything else is reported as observed.
+ * It runs in a practice tab that cannot send data or leave the page. Buttons
+ * that say they open a dialog go first, then other plain buttons. Submit
+ * buttons, and buttons whose words suggest a purchase, a message or a deletion,
+ * are never pressed.
  */
 
-interface LiveDialog {
+export interface DialogOpener {
   selector: string;
-  name: string;
+  label: string;
+  /** The markup itself says that this opens a dialog. */
+  announced: boolean;
+}
+
+/** Runs inside the page: buttons that may open a dialog, the likeliest first. */
+export function listDialogOpeners(): DialogOpener[] {
+  const MAX_OPENERS = 10;
+  const RISKY = /\b(add|remove|delete|clear|empty|buy|pay|order|purchase|donate|book|reserve|subscribe|unsubscribe|sign ?out|log ?out|send|submit|post|publish|save|confirm|accept|agree|allow|reject|decline|deny|consent|download|print|call|share|like|follow|vote|report|upload|install|reset|restore|cancel)\b/i;
+  const tools = window.__a11yforge;
+  const announcesDialog = (el: Element): boolean => {
+    const target = el.getAttribute("aria-controls") ?? el.getAttribute("popovertarget") ?? el.getAttribute("commandfor")
+      ?? (el.getAttribute("href")?.startsWith("#") === true ? el.getAttribute("href")!.slice(1) : null);
+    const controlled = target === null || target === "" ? null : document.getElementById(target);
+    return el.getAttribute("aria-haspopup") === "dialog" || el.getAttribute("command") === "show-modal"
+      || [el.getAttribute("data-toggle"), el.getAttribute("data-bs-toggle")].includes("modal")
+      || controlled?.matches('dialog, [role="dialog"], [role="alertdialog"], [aria-modal="true"]') === true;
+  };
+  const names = new Set<string>();
+  const openers: DialogOpener[] = [];
+  for (const el of tools.tabStops()) {
+    const button = el as HTMLButtonElement;
+    const announced = announcesDialog(el);
+    if (tools.roleOf(el) !== "button" && !announced) continue;
+    const submits = ["submit", "reset", "image"].includes(button.type) && button.form != null;
+    const changesPage = el.localName === "a" && !(el.getAttribute("href") ?? "#").startsWith("#");
+    const facts = tools.describe(el);
+    // Menus and expandable sections have their own check.
+    const expands = el.hasAttribute("aria-expanded") && !announced;
+    if (submits || changesPage || expands || el.localName === "summary" || el.getAttribute("aria-disabled") === "true") continue;
+    if (RISKY.test(facts.name) || names.has(facts.label)) continue;
+    names.add(facts.label);
+    openers.push({ selector: facts.selector, label: facts.label, announced });
+  }
+  return openers.sort((a, b) => Number(b.announced) - Number(a.announced)).slice(0, MAX_OPENERS);
+}
+
+interface DialogFacts extends ElementFacts {
   modal: boolean;
-  visible: boolean;
+  /** The name the author gave it, which is all a screen reader announces. */
+  givenName: string;
+  heading: string;
+  stops: number;
 }
 
-/** Runs inside the page: lists dialogs that are actually present now. */
-export function snapshotOpenDialogs(): LiveDialog[] {
-  const found = Array.from(
-    document.querySelectorAll('[role="dialog"], [role="alertdialog"], dialog[open]'),
-  );
-  return found.map((el) => {
-    const labelledBy = el.getAttribute("aria-labelledby");
-    let name = el.getAttribute("aria-label")?.trim() ?? "";
-    if (name === "" && labelledBy !== null) {
-      name = labelledBy
-        .split(/\s+/)
-        .map((id) => document.getElementById(id)?.textContent?.replace(/\s+/g, " ").trim() ?? "")
-        .join(" ")
-        .trim()
-        .slice(0, 120);
-    }
-    if (name === "") {
-      const heading = el.querySelector("h1, h2, h3, h4");
-      if (heading) name = (heading.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
-    }
-    const rect = el.getBoundingClientRect();
-    let selector = el.tagName.toLowerCase();
-    if (el.id !== "") {
-      try {
-        selector = `#${CSS.escape(el.id)}`;
-      } catch {
-        selector = "[id]";
+/** Runs inside the page: the topmost open dialog that is not in `known`. */
+function findNewDialog(known: number[]): DialogFacts | null {
+  const tools = window.__a11yforge;
+  const dialog = tools.openDialogs().filter((el) => !known.includes(tools.idOf(el))).at(-1);
+  if (dialog === undefined) return null;
+  const heading = dialog.querySelector("h1, h2, h3, h4, h5, h6, [role='heading']");
+  return {
+    ...tools.describe(dialog),
+    modal: tools.isModal(dialog),
+    givenName: tools.explicitNameOf(dialog),
+    heading: heading === null ? "" : tools.textOf(heading),
+    stops: tools.tabStops().filter((el) => tools.contains(dialog, el)).length,
+  };
+}
+
+/** Runs inside the page: is focus in this dialog, and on what. */
+function readPlace(dialogId: number): { place: "inside" | "outside" | "nowhere"; on: ElementFacts | null } {
+  const tools = window.__a11yforge;
+  const dialog = tools.byId(dialogId);
+  const active = tools.activeElement();
+  if (active === null || dialog === null) return { place: "nowhere", on: null };
+  return { place: tools.contains(dialog, active) ? "inside" : "outside", on: tools.describe(active) };
+}
+
+const isOpen = (page: Page, dialogId: number): Promise<boolean> => page.evaluate((id) => {
+  const tools = window.__a11yforge;
+  return tools.openDialogs().some((el) => tools.idOf(el) === id);
+}, dialogId);
+
+async function waitUntilClosed(page: Page, dialogId: number): Promise<boolean> {
+  for (let waited = 0; waited < 700; waited += 100) {
+    if (!(await isOpen(page, dialogId))) return true;
+    await page.waitForTimeout(100);
+  }
+  return false;
+}
+
+const PROBE_ID = "dialog-behavior";
+const DIALOG_GUIDE = "https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/";
+
+/** Presses Tab, then Shift+Tab, all the way round. Returns the way focus got out, if it did. */
+export async function walkDialog(page: Page, dialog: { id: number; stops: number }): Promise<{
+  inside: ElementFacts[];
+  escape: { to: ElementFacts; key: string; presses: number } | null;
+}> {
+  const inside: ElementFacts[] = [];
+  const rounds = Math.min(30, dialog.stops + 2);
+  for (const key of ["Tab", "Shift+Tab"]) {
+    for (let presses = 1; presses <= rounds; presses += 1) {
+      await page.keyboard.press(key);
+      let now = await page.evaluate(readPlace, dialog.id);
+      if (now.place === "outside") {
+        await page.waitForTimeout(80); // Some dialogs send focus back a moment later.
+        now = await page.evaluate(readPlace, dialog.id);
       }
+      // Reaching the browser's own controls ("nowhere") is allowed.
+      if (now.place === "outside" && now.on !== null) return { inside, escape: { to: now.on, key, presses } };
+      if (now.on !== null) inside.push(now.on);
     }
-    const modal =
-      el.getAttribute("aria-modal") === "true" ||
-      (el.tagName.toLowerCase() === "dialog" && (el as HTMLDialogElement).matches?.(":modal") === true);
-    return { selector, name, modal, visible: rect.width > 0 && rect.height > 0 };
-  });
+  }
+  return { inside, escape: null };
 }
 
-/** Runs inside the page: is `selector`'s element still open and visible? */
-export function isDialogStillOpen(selector: string): boolean {
-  const el = document.querySelector(selector);
-  if (el === null) return false;
-  if (el instanceof HTMLDialogElement && !el.open) return false;
-  if (el.getAttribute("aria-hidden") === "true") return false;
-  const rect = el.getBoundingClientRect();
-  const style = window.getComputedStyle(el);
-  return rect.width > 0 && rect.height > 0 && style.display !== "none" && style.visibility !== "hidden";
+async function checkDialog(ctx: ProbeContext, page: Page, dialog: DialogFacts, opener: DialogOpener | null): Promise<{ results: ProbeResult[]; closed: boolean }> {
+  const startedAt = new Date().toISOString();
+  const title = dialog.givenName || dialog.heading;
+  const called = title === "" ? "the dialog" : `the "${title}" dialog`;
+  const results: ProbeResult[] = [];
+  const opening = opener === null ? "The dialog was open when the page loaded." : `Pressed Enter on ${opener.label}, and ${called} opened.`;
+  const context = { dialog: { selector: dialog.selector, name: title }, opener };
+  const fail = async (input: {
+    kind: string; severity: ProbeResult["severity"]; title: string; summary: string; steps: string[];
+    path: ElementFacts[]; reference: string;
+  }): Promise<void> => {
+    const screenshot = await ctx.captureScreenshot();
+    const trace = newTraceRecorder(ctx.pageUrl);
+    for (const step of [opening, ...input.steps]) trace.record("step", step);
+    results.push(buildProbeResult(ctx, {
+      probeId: PROBE_ID,
+      status: "failed",
+      title: input.title,
+      humanSummary: input.summary,
+      severity: input.severity,
+      evidence: input.path.map((element) => elementEvidence(input.kind, element, input.title, screenshot, context)),
+      actionTrace: trace.steps,
+      screenshots: screenshot === null ? [] : [screenshot],
+      standardReferences: [input.reference],
+      startedAt,
+    }));
+  };
+
+  // The automated rules already cover a dialog that was open when they ran.
+  if (dialog.givenName === "" && opener !== null) {
+    await fail({
+      kind: "dialog-missing-name", severity: "serious", title: "A dialog does not say what it is.",
+      summary: `${opener.label} opens a dialog that has no name${dialog.heading === "" ? "" : `, although it shows the heading "${dialog.heading}"`}. Screen readers announce only "dialog".`,
+      steps: ["Read the dialog's name as a screen reader would: there is none."], path: [dialog], reference: DIALOG_GUIDE,
+    });
+  }
+
+  let walked = "";
+  if (dialog.modal) {
+    const { inside, escape } = await walkDialog(page, dialog);
+    if (escape !== null) {
+      const path = [...new Map(inside.map((element) => [element.id, element])).values(), escape.to];
+      await fail({
+        kind: "dialog-focus-escape", severity: "critical", title: "Keyboard focus can leave an open dialog.",
+        summary: `While ${called} was still open, pressing ${escape.key} moved focus to ${escape.to.label} on the page behind it. People using a keyboard or screen reader can end up operating a page they cannot see.`,
+        steps: [
+          ...(inside.length === 0 ? [] : [`Pressed ${escape.key} through ${listOf(inside.map((element) => element.label))}.`]),
+          `Pressed ${escape.key} again: focus moved to ${escape.to.label}, outside the dialog.`,
+        ],
+        path, reference: "https://www.w3.org/WAI/WCAG22/Understanding/focus-order.html",
+      });
+    } else {
+      walked = `Tab and Shift+Tab stayed on its ${plural(dialog.stops, "control")}. `;
+    }
+  }
+
+  // Leave it the way a keyboard user would.
+  if (await page.evaluate(readPlace, dialog.id).then(({ place }) => place !== "inside")) {
+    await page.evaluate((id) => {
+      const tools = window.__a11yforge;
+      const el = tools.byId(id);
+      if (el !== null) (tools.tabStops().find((stop) => tools.contains(el, stop)) as HTMLElement | undefined)?.focus();
+    }, dialog.id);
+  }
+  await page.keyboard.press("Escape");
+  let closedWith = "Escape";
+  let closed = await waitUntilClosed(page, dialog.id);
+  if (!closed) {
+    const button = await page.evaluate((id) => {
+      const tools = window.__a11yforge;
+      const el = tools.byId(id);
+      const close = el === null ? undefined : tools.tabStops().find((stop) => tools.contains(el, stop) && /^(close|cancel|dismiss|no,? thanks|not now|back|×|✕|x)\b/i.test(tools.nameOf(stop)));
+      (close as HTMLElement | undefined)?.focus();
+      return close === undefined ? null : tools.describe(close).label;
+    }, dialog.id);
+    if (button !== null) {
+      await page.keyboard.press("Enter");
+      closedWith = button;
+      closed = await waitUntilClosed(page, dialog.id);
+    }
+  }
+  if (closed && opener !== null) {
+    await page.waitForTimeout(100);
+    const after = await page.evaluate((selector) => {
+      const tools = window.__a11yforge;
+      const button = tools.find(selector);
+      return { lost: tools.activeElement() === null, opener: button !== null && tools.isRendered(button) ? tools.describe(button) : null };
+    }, opener.selector);
+    if (after.lost && after.opener !== null) {
+      await fail({
+        kind: "dialog-focus-lost", severity: "moderate", title: "Closing a dialog loses the reader's place.",
+        summary: `After ${called} closed, keyboard focus was nowhere on the page instead of back on ${after.opener.label}. People using a keyboard have to start again from the top.`,
+        steps: [`Closed the dialog with ${closedWith}.`, "Looked for keyboard focus: no control had it."],
+        path: [after.opener], reference: "https://www.w3.org/WAI/WCAG22/Understanding/focus-order.html",
+      });
+    }
+  }
+
+  if (results.length === 0) {
+    results.push(buildProbeResult(ctx, {
+      probeId: PROBE_ID,
+      status: dialog.modal ? "passed" : "observed",
+      title: dialog.modal ? `${called[0]?.toUpperCase()}${called.slice(1)} can be used with a keyboard.` : `${called[0]?.toUpperCase()}${called.slice(1)} leaves the page behind it available.`,
+      humanSummary: `${opening} ${walked}${closed ? `${closedWith} closed it${opener === null ? "" : " and focus went back to the page"}.` : "It stayed open when Escape was pressed."}`,
+      startedAt,
+    }));
+  }
+  return { results, closed };
 }
 
-/** Runs inside the page: does `outer` contain the active element? */
-export function isFocusInside(outerSelector: string): boolean {
-  const outer = document.querySelector(outerSelector);
-  if (outer === null) return false;
-  return outer.contains(document.activeElement);
-}
-
-const MAX_CONTAINMENT_STEPS = 12;
+const MAX_DIALOGS = 3;
 
 export const dialogProbe: AccessibilityProbe = {
-  id: "dialog-behavior",
-
-  applicable: (surface) => surface.dialogCount > 0,
+  id: PROBE_ID,
+  doing: "Opening dialogs and checking them with the keyboard.",
+  pressesControls: true,
+  applicable: (surface) => surface.dialogCount > 0 || surface.buttonCount > 0,
 
   execute: async (ctx: ProbeContext) => {
     const startedAt = new Date().toISOString();
-    const trace = newTraceRecorder(ctx.pageUrl);
-    const screenshots: string[] = [];
+    const results: ProbeResult[] = [];
+    const tested = new Set<string>();
+    let { page } = ctx;
+    let dialogs = 0;
+    let pressed = 0;
 
-    // Re-check live state: the dialog may have closed since discovery.
-    const dialogs = await ctx.page.evaluate(snapshotOpenDialogs);
-    const dialog = dialogs.find((candidate) => candidate.visible) ?? dialogs[0];
-    if (dialog === undefined) {
-      return buildProbeResult({
-        probeId: "dialog-behavior",
-        targetId: ctx.targetId,
-        pageUrl: ctx.pageUrl,
-        status: "not-applicable",
-        title: "No dialog was open when this probe ran.",
-        humanSummary:
-          "The page surface mentioned a dialog, but none was actually open when tested, so there was nothing to check.",
-        actionTrace: trace.steps,
-        startedAt,
-      });
+    const initial = await page.evaluate(findNewDialog, []);
+    if (initial !== null) {
+      dialogs += 1;
+      tested.add(initial.selector);
+      const { results: found, closed } = await checkDialog(ctx, page, initial, null);
+      results.push(...found);
+      if (!closed) page = await ctx.freshPage();
     }
-    trace.record("dialog-found", `Found dialog ${dialog.selector} (modal: ${dialog.modal ? "yes" : "no"}).`);
 
-    if (dialog.name === "") {
-      const shot = await ctx.captureScreenshot("dialog-unnamed", null);
-      if (shot !== null) screenshots.push(shot);
-      trace.record("dialog-unnamed", "The dialog has no accessible name.");
-      return buildProbeResult({
-        probeId: "dialog-behavior",
-        targetId: ctx.targetId,
-        pageUrl: ctx.pageUrl,
-        status: "failed",
-        title: "This dialog has no accessible name.",
-        humanSummary:
-          "A dialog is open on this page but nothing names it, so screen reader users hear no context for what it is or what to do. Dialogs need a visible heading or an accessible name.",
-        severity: "serious",
-        evidence: [{ kind: "dialog-missing-name", summary: `Dialog ${dialog.selector} has no accessible name.`, data: {} }],
-        actionTrace: trace.steps,
-        screenshots,
-        standardReferences: ["https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/"],
-        startedAt,
-      });
-    }
-    trace.record("dialog-named", `The dialog is named "${dialog.name}".`);
-
-    const initiallyInside = await ctx.page.evaluate(isFocusInside, dialog.selector);
-    trace.record(
-      initiallyInside ? "focus-inside" : "focus-outside",
-      initiallyInside
-        ? "Keyboard focus was already inside the dialog."
-        : "Keyboard focus was outside the dialog when found.",
-    );
-
-    // Bounded containment walk for modal dialogs only.
-    let escapedTo: string | null = null;
-    if (dialog.modal) {
-      trace.record("containment-start", "Tabbing through the open modal dialog to check focus stays inside.");
-      for (let i = 0; i < MAX_CONTAINMENT_STEPS; i += 1) {
-        ctx.checkCancelled();
-        await ctx.page.keyboard.press("Tab");
-        const inside = await ctx.page.evaluate(isFocusInside, dialog.selector);
-        const focus = await ctx.page.evaluate(describeActiveElement);
-        if (!inside && !focus.isBody) {
-          escapedTo = `${focus.role}${focus.name !== "" ? ` "${focus.name}"` : ""} (${focus.selector})`;
-          trace.record("focus-escaped", `Focus left the dialog to ${escapedTo}.`);
-          break;
-        }
-        trace.record("contained-step", `Focus stayed inside the dialog (${focus.role}).`);
-        if (!inside && focus.isBody) {
-          escapedTo = "the page body";
-          trace.record("focus-escaped", "Focus left the dialog to the page body.");
-          break;
-        }
+    for (const opener of await page.evaluate(listDialogOpeners)) {
+      ctx.checkCancelled();
+      if (dialogs >= MAX_DIALOGS || ctx.outOfTime()) break;
+      const before = await page.evaluate((selector) => {
+        const tools = window.__a11yforge;
+        const el = tools.find(selector) as HTMLElement | null;
+        el?.focus();
+        return el !== null && tools.activeElement() === el ? tools.openDialogs().map((dialog) => tools.idOf(dialog)) : null;
+      }, opener.selector);
+      if (before === null) continue;
+      await page.keyboard.press("Enter");
+      pressed += 1;
+      let dialog: DialogFacts | null = null;
+      for (let waited = 0; dialog === null && waited < (opener.announced ? 1500 : 450); waited += 75) {
+        await page.waitForTimeout(75);
+        dialog = await page.evaluate(findNewDialog, before);
       }
-    } else {
-      trace.record("non-modal", "This dialog is not modal, so focus is allowed outside it — no containment check applies.");
+      if (dialog === null) {
+        await page.keyboard.press("Escape"); // Whatever else opened should not stay in the way.
+        continue;
+      }
+      if (!tested.has(dialog.selector)) {
+        tested.add(dialog.selector);
+        dialogs += 1;
+        await page.waitForTimeout(250); // Let an opening animation settle before measuring.
+        const settled = (await page.evaluate(findNewDialog, before)) ?? dialog;
+        const { results: found, closed } = await checkDialog(ctx, page, settled, opener);
+        results.push(...found);
+        if (closed) continue;
+      }
+      page = await ctx.freshPage();
     }
 
-    // Escape is reversible state restoration, safe to attempt.
-    const openBeforeEscape = await ctx.page.evaluate(isDialogStillOpen, dialog.selector);
-    await ctx.page.keyboard.press("Escape");
-    await ctx.page.waitForTimeout(400);
-    const openAfterEscape = await ctx.page.evaluate(isDialogStillOpen, dialog.selector);
-    if (openBeforeEscape && !openAfterEscape) {
-      trace.record("escape-closed", "Pressing Escape closed the dialog.");
-      const focus = await ctx.page.evaluate(describeActiveElement);
-      trace.record(
-        "focus-after-close",
-        `After closing, focus is on ${focus.isBody ? "the page body" : `${focus.role} (${focus.selector})`}.`,
-      );
-    } else if (openBeforeEscape) {
-      trace.record("escape-noop", "Pressing Escape left the dialog open — no state was changed.");
-    }
-
-    if (escapedTo !== null) {
-      const shot = await ctx.captureScreenshot("dialog-focus-escaped", null);
-      if (shot !== null) screenshots.push(shot);
-      return buildProbeResult({
-        probeId: "dialog-behavior",
-        targetId: ctx.targetId,
-        pageUrl: ctx.pageUrl,
-        status: "failed",
-        title: "Keyboard focus can leave this dialog while it is still open.",
-        humanSummary:
-          `After tabbing through the dialog controls, focus moved to ${escapedTo} behind the dialog. ` +
-          `Keyboard users can accidentally interact with the page behind an active dialog.`,
-        severity: "critical",
-        evidence: [
-          {
-            kind: "dialog-focus-escape",
-            summary: `Focus left modal dialog ${dialog.selector} to ${escapedTo}.`,
-            data: { dialogSelector: dialog.selector, escapedTo },
-          },
-        ],
-        actionTrace: trace.steps,
-        screenshots,
-        standardReferences: ["https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/"],
-        startedAt,
-      });
-    }
-
-    return buildProbeResult({
-      probeId: "dialog-behavior",
-      targetId: ctx.targetId,
-      pageUrl: ctx.pageUrl,
-      status: dialog.modal ? "passed" : "observed",
-      title: dialog.modal
-        ? `Dialog "${dialog.name}" kept keyboard focus inside while open.`
-        : `Dialog "${dialog.name}" observed (not modal, no containment required).`,
-      humanSummary: dialog.modal
-        ? `Tabbed through the open dialog and focus stayed inside it, and the dialog has an accessible name.`
-        : `A non-modal dialog named "${dialog.name}" was open. Focus is allowed outside non-modal dialogs, so nothing further was asserted.`,
-      actionTrace: trace.steps,
-      screenshots,
-      standardReferences: ["https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/"],
+    if (results.length > 0) return results;
+    return [buildProbeResult(ctx, {
+      probeId: PROBE_ID,
+      status: "not-applicable",
+      title: "No dialog opened on this page.",
+      humanSummary: pressed === 0
+        ? "Nothing on this page looked safe to press that might open a dialog."
+        : `Pressed ${plural(pressed, "button")} that might open a dialog. None did.`,
       startedAt,
-    });
+    })];
   },
 };

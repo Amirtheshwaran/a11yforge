@@ -53,6 +53,24 @@ describe("evidence terms", () => {
     assert.deepEqual(empty, []);
   });
 
+  it("keeps the most identifying terms when there are too many", () => {
+    const probe = probeResult();
+    const classes = Array.from({ length: 80 }, (_, index) => `aa-utility-${index}`).join(" ");
+    probe.evidence[0]!.data["selector"] = "#zz-signup-email";
+    probe.evidence[0]!.data["html"] = `<input class="${classes}" id="zz-signup-email">`;
+    const terms = generateSearchTerms(collectFingerprints({ probe })).map((t) => t.term);
+    assert.ok(terms.includes("zz-signup-email"), terms.join(", "));
+  });
+
+  it("does not mistake an ancestor's id for the element's own", () => {
+    const probe = probeResult();
+    probe.evidence[0]!.data["selector"] = "#root > .card:nth-child(2) > button";
+    probe.evidence[0]!.data["html"] = '<button class="icon-only"></button>';
+    assert.equal(collectFingerprints({ probe })[0]?.elementId, "");
+    probe.evidence[0]!.data["selector"] = "#root >>> button#save-draft";
+    assert.equal(collectFingerprints({ probe })[0]?.elementId, "save-draft");
+  });
+
   it("drops generic English stop-words at generation", () => {
     const terms = generateSearchTerms([
       {

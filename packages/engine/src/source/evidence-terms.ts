@@ -1,4 +1,5 @@
-import type { PageSurface, ProbeResult } from "@a11yforge/shared";
+import type { ProbeResult } from "@a11yforge/shared";
+import { weightTerm } from "./term-weight.js";
 
 /**
  * Phase 9 — deterministic evidence fingerprints and search terms.
@@ -10,7 +11,7 @@ import type { PageSurface, ProbeResult } from "@a11yforge/shared";
  */
 
 export interface EvidenceFingerprint {
-  /** Which evidence produced this fingerprint (probe kind / surface). */
+  /** Which evidence produced this fingerprint. */
   kind: string;
   elementId: string;
   accessibleName: string;
@@ -78,17 +79,13 @@ function pageRouteOf(pageUrl: string): string {
 }
 
 /**
- * Collect fingerprints from one probe result plus optional related
- * surface element references. Reads only documented evidence-data keys
- * (`selector`, `html`, `ruleId`, …) and surface ref fields generically:
- * any string value is scanned for identifier-like tokens, so new probe
- * kinds work without code changes.
+ * Collect fingerprints from the evidence of one problem. Reads only
+ * documented evidence-data keys (`selector`, `html`, `ruleId`, …): any string
+ * value is scanned for identifier-like tokens, so new probe kinds work
+ * without code changes.
  */
-export function collectFingerprints(args: {
-  probe: ProbeResult;
-  surfaces?: PageSurface[];
-}): EvidenceFingerprint[] {
-  const { probe, surfaces = [] } = args;
+export function collectFingerprints(args: { probe: ProbeResult }): EvidenceFingerprint[] {
+  const { probe } = args;
   const out: EvidenceFingerprint[] = [];
   const route = pageRouteOf(probe.pageUrl);
 
@@ -96,7 +93,9 @@ export function collectFingerprints(args: {
     const data = item.data as Record<string, unknown>;
     const selector = asText(data.selector);
     const html = asText(data.html ?? data.outerHtml ?? data.outerHTML);
-    const idFromSelector = /#([A-Za-z0-9_-]+)/.exec(selector)?.[1] ?? "";
+    // Only the last part names this element; ids before it belong to its ancestors.
+    const ownPart = selector.split(/[\s>]+/).at(-1) ?? "";
+    const idFromSelector = /#([A-Za-z0-9_-]+)/.exec(ownPart)?.[1] ?? "";
     const idAttr = asText(data.elementId ?? data.id);
     out.push({
       kind: String(item.kind),
@@ -122,33 +121,6 @@ export function collectFingerprints(args: {
       nearbyText: asText(data.nearbyText ?? data.failureSummary).slice(0, 500),
       pageRoute: route,
     });
-  }
-
-  // Surface refs: role + accessible name + id + data attribute + fingerprint.
-  for (const surface of surfaces) {
-    if (surface.pageUrl !== probe.pageUrl) continue;
-    const refs = [
-      ...surface.controls.map((c) => c.ref),
-      ...surface.dialogs,
-    ];
-    for (const ref of refs) {
-      if (ref.elementId === "" && ref.accessibleName === "") continue;
-      out.push({
-        kind: "surface-ref",
-        elementId: ref.elementId,
-        accessibleName: ref.accessibleName,
-        role: ref.role,
-        text: "",
-        ariaLabel: "",
-        ariaControls: "",
-        ariaDescribedBy: "",
-        classTokens: [],
-        dataAttributes: ref.dataAttribute === "" ? [] : [ref.dataAttribute],
-        outerHtml: ref.fingerprint.slice(0, 2000),
-        nearbyText: "",
-        pageRoute: route,
-      });
-    }
   }
   return out;
 }
@@ -232,9 +204,12 @@ export function generateSearchTerms(
     }
   }
 
+  // Cut by how identifying a term is, then list alphabetically.
+  const strength = (kinds: Set<string>): number => weightTerm([...kinds], 0, 1);
   return [...byTerm.entries()]
-    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .sort(([a, aKinds], [b, bKinds]) => strength(bKinds) - strength(aKinds) || (a < b ? -1 : 1))
     .slice(0, MAX_TERMS)
+    .sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([term, kinds]) => ({
       term,
       kinds: [...kinds].sort(),

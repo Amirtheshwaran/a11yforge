@@ -1,0 +1,86 @@
+import { createServer, type IncomingMessage } from "node:http";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { ExplorationFinding, ExplorationPolicy, ExplorationRun } from "@a11yforge/shared";
+import { runExploration } from "./orchestrator.js";
+
+/** Small real websites for scanner tests: nothing here is used by the product. */
+
+export interface TestPage {
+  html: string;
+  headers?: Record<string, string>;
+}
+
+export interface TestSite {
+  origin: string;
+  runsDir: string;
+  /** Every request the site received, as "METHOD /path". */
+  requests: string[];
+  scan: (path: string, policy?: Partial<ExplorationPolicy>) => Promise<ExplorationRun>;
+  close: () => Promise<void>;
+}
+
+/** Wraps body markup in a page that has no accessibility problems of its own. */
+export function pageOf(body: string, head = ""): string {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Test page</title>${head}</head><body><main><h1>Test page</h1>${body}</main></body></html>`;
+}
+
+export async function openTestSite(pages: Record<string, string | TestPage>): Promise<TestSite> {
+  const requests: string[] = [];
+  const server = createServer((request: IncomingMessage, response) => {
+    const path = new URL(request.url ?? "/", "http://localhost").pathname;
+    requests.push(`${request.method} ${path}`);
+    const page = pages[path];
+    if (page === undefined) {
+      response.writeHead(404, { "content-type": "text/html" });
+      response.end(pageOf("<p>Nothing here.</p>"));
+      return;
+    }
+    const { html, headers } = typeof page === "string" ? { html: page, headers: {} } : page;
+    response.writeHead(200, { "content-type": "text/html; charset=utf-8", ...headers });
+    response.end(html);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (address === null || typeof address === "string") throw new Error("The test site did not start.");
+  const origin = `http://127.0.0.1:${address.port}`;
+  const runsDir = await mkdtemp(join(tmpdir(), "a11yforge-site-"));
+  return {
+    origin,
+    runsDir,
+    requests,
+    scan: async (path, policy = {}) => {
+      const run = await runExploration({
+        runId: path.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "") || "root",
+        entryUrl: `${origin}${path}`,
+        runsDir,
+        allowPrivate: true,
+        policy: { maxPages: 1, ...policy },
+      });
+      // An empty result from a scan that never ran must not pass a "no problems" test.
+      if (run.state !== "COMPLETED") throw new Error(`The scan did not complete: ${run.error}`);
+      const unfinished = run.limitations.find((limitation) => limitation.code === "probe-error");
+      if (unfinished !== undefined) throw new Error(unfinished.message);
+      return run;
+    },
+    close: async () => {
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      });
+      await rm(runsDir, { recursive: true, force: true });
+    },
+  };
+}
+
+/** Findings that claim a real problem, as opposed to notes about what was tested. */
+export function problemsOf(run: ExplorationRun): string[] {
+  return run.findings
+    .filter((finding) => finding.category === "confirmed-failure" || finding.category === "automated-finding")
+    .map((finding) => finding.problem);
+}
+
+export function findingFor(run: ExplorationRun, problem: string): ExplorationFinding | undefined {
+  return run.findings.find((finding) => finding.problem === problem);
+}

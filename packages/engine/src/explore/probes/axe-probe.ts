@@ -1,234 +1,142 @@
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
+import type { Page } from "playwright";
 import type { AxeResults } from "axe-core";
 import { normalizeAxeResults } from "../../scanner/normalize.js";
-import {
-  buildProbeResult,
-  newTraceRecorder,
-  type AccessibilityProbe,
-  type ProbeContext,
-} from "./types.js";
+import type { ElementFacts } from "../page-tools.js";
+import { buildProbeResult, newTraceRecorder, plural, type AccessibilityProbe, type ProbeContext } from "./types.js";
+
+/** Runs the local axe-core rules on every visited page. Findings are reported as the browser measured them. */
+
+let axeSource: Promise<string> | null = null;
 
 /**
- * Phase 8 — base page probe: automated axe-core scan plus keyboard
- * reachability facts. Applies to every visited page. Uses the existing
- * deterministic local axe integration (no CDN, no model calls); findings
- * are reported as the browser measured them.
+ * Loads axe into the page and into embedded pages from the same site. It is
+ * evaluated through the browser's own debugging channel, so a site's content
+ * security policy cannot block it.
  */
-
-async function loadLocalAxeSource(): Promise<string> {
-  const require = createRequire(import.meta.url);
-  const axePath = require.resolve("axe-core/axe.min.js");
-  return readFile(axePath, "utf8");
+export async function loadAxe(page: Page): Promise<void> {
+  axeSource ??= readFile(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
+  const source = await axeSource;
+  const { origin } = new URL(page.url());
+  await page.evaluate(source);
+  for (const frame of page.frames()) {
+    if (frame === page.mainFrame()) continue;
+    const sameSite = frame.url().startsWith(origin) || frame.url() === "about:srcdoc";
+    if (sameSite) await frame.evaluate(source).catch(() => undefined);
+  }
 }
 
-function severityRank(impact: string | null): number {
-  if (impact === "critical") return 4;
-  if (impact === "serious") return 3;
-  if (impact === "moderate") return 2;
-  if (impact === "minor") return 1;
-  return 0;
-}
-
-const STANDARD_URLS: Record<string, string> = {
-  wcag2a: "https://www.w3.org/TR/WCAG21/#a",
-  wcag2aa: "https://www.w3.org/TR/WCAG21/#aa",
+export type AxeWindow = {
+  axe: { run: (context: unknown, options: Record<string, unknown>) => Promise<AxeResults> };
 };
 
-interface MeasuredBox {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  viewportWidth: number;
-  viewportHeight: number;
-  role: string;
-  name: string;
-}
+const SEVERITIES = ["minor", "moderate", "serious", "critical"] as const;
 
-/**
- * Runs inside the page: measures viewport-relative boxes for the exact
- * selectors axe reported. Returns null per selector when the element is
- * missing or has no rendered area — never guessed coordinates.
- */
-export function measureSelectors(selectors: string[]): (MeasuredBox | null)[] {
-  const viewportWidth = window.innerWidth;
-  const viewportHeight = window.innerHeight;
+/** Runs inside the page: describes the elements axe reported, null where one is gone. */
+function describeSelectors(selectors: string[]): (ElementFacts | null)[] {
+  const tools = window.__a11yforge;
   return selectors.map((selector) => {
-    let el: Element | null = null;
-    try {
-      el = document.querySelector(selector);
-    } catch {
-      el = null;
-    }
-    if (el === null) return null;
-    const rect = el.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return null;
-    const tag = el.tagName.toLowerCase();
-    const explicit = el.getAttribute("role")?.trim().split(/\s+/)[0] ?? "";
-    let role = explicit;
-    if (role === "") {
-      if (tag === "button") role = "button";
-      else if (tag === "a" && el.hasAttribute("href")) role = "link";
-      else if (tag === "img") role = "image";
-      else if (tag === "input" || tag === "select" || tag === "textarea") role = "field";
-      else role = tag;
-    }
-    // Structural elements have no meaningful visible text (their textContent
-    // is script/style noise) — leave them unnamed so labels fall back to role.
-    const textual = tag !== "html" && tag !== "head" && tag !== "body" && tag !== "title" && tag !== "script" && tag !== "style";
-    const text = textual ? (el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 80) : "";
-    const name =
-      el.getAttribute("aria-label")?.trim() ||
-      text ||
-      (el instanceof HTMLImageElement ? el.alt : "") ||
-      (el instanceof HTMLInputElement ? el.value || el.placeholder || el.type : "");
-    return {
-      x: rect.x,
-      y: rect.y,
-      width: rect.width,
-      height: rect.height,
-      viewportWidth,
-      viewportHeight,
-      role,
-      name: name.slice(0, 80),
-    };
+    const el = tools.find(selector);
+    return el === null ? null : tools.describe(el);
   });
 }
 
-export function labelOf(measured: MeasuredBox): string {
-  return measured.name !== "" ? `"${measured.name}" ${measured.role}` : measured.role;
-}
+/** Extra captures for problems further down the page, so one probe cannot use up every screenshot. */
+const MAX_SCROLLED_SHOTS = 4;
 
 export const axeProbe: AccessibilityProbe = {
   id: "page-axe-scan",
-
+  doing: "Checking the page against the automated accessibility rules.",
+  pressesControls: false,
   applicable: () => true,
 
   execute: async (ctx: ProbeContext) => {
     const startedAt = new Date().toISOString();
+    const { page } = ctx;
     const trace = newTraceRecorder(ctx.pageUrl);
     trace.record("axe-scan-started", "Running automated accessibility checks in the page.");
-
-    await ctx.page.addScriptTag({ content: await loadLocalAxeSource() });
-    const axeResults = await ctx.page.evaluate((timeout: number) => {
-      const win = window as unknown as {
-        axe: { run: (context: unknown, options: { timeout: number }) => Promise<AxeResults> };
-      };
-      return win.axe.run(document, { timeout });
-    }, 30_000);
-    trace.record("axe-scan-finished", `Checked ${axeResults.violations.length} rule violations.`);
-
+    await loadAxe(page);
+    const axeResults = await page.evaluate(
+      (timeout) => (window as unknown as AxeWindow).axe.run(document, { timeout, frameWaitTime: 5000 }),
+      30_000,
+    );
+    trace.record("axe-scan-finished", `${axeResults.violations.length} rules reported a problem.`);
     const scan = normalizeAxeResults({
-      axeResults,
-      pageUrl: ctx.pageUrl,
-      scanId: `${ctx.targetId}-axe`,
-      startedAt,
-      completedAt: new Date().toISOString(),
+      axeResults, pageUrl: ctx.pageUrl, scanId: `${ctx.targetId}-axe`, startedAt, completedAt: new Date().toISOString(),
     });
 
-    const screenshot = await ctx.captureScreenshot("page-loaded", null);
+    const screenshot = await ctx.captureScreenshot();
     const screenshots = screenshot === null ? [] : [screenshot];
-
-    // Measure real geometry for every reported node in one in-page pass.
-    // Same scroll position as the screenshot above, so boxes align.
-    const uniqueSelectors = [...new Set(scan.findings.map((finding) => finding.selector))];
-    let measured: (MeasuredBox | null)[] = uniqueSelectors.map(() => null);
-    try {
-      measured = await ctx.page.evaluate(measureSelectors, uniqueSelectors);
-    } catch {
-      measured = uniqueSelectors.map(() => null);
+    if (scan.findings.length === 0) {
+      return [buildProbeResult(ctx, {
+        probeId: "page-axe-scan",
+        status: "passed",
+        title: "The automated rules found no problems on this page.",
+        humanSummary: "Every automated rule that applies to this page passed. Rules like these catch common problems only, so this does not mean the page works for everyone.",
+        actionTrace: trace.steps,
+        screenshots,
+        startedAt,
+      })];
     }
-    const boxBySelector = new Map<string, MeasuredBox | null>(
-      uniqueSelectors.map((selector, index) => [selector, measured[index] ?? null]),
-    );
-    const shotBySelector = new Map<string, string>();
-    // An offscreen box cannot be highlighted on the initial viewport capture.
-    // Record a bounded extra viewport and measure again at that exact scroll.
-    const originalScroll = await ctx.page.evaluate(() => ({ x: window.scrollX, y: window.scrollY }));
+
+    const selectors = [...new Set(scan.findings.map((finding) => finding.selector))];
+    const facts = await page.evaluate(describeSelectors, selectors).catch(() => selectors.map(() => null));
+    const factsOf = new Map(selectors.map((selector, index) => [selector, facts[index] ?? null]));
+    const shotOf = new Map<string, string>();
+    // A box outside the first screen cannot be pointed at on the first capture:
+    // scroll to it, capture that screen, and measure everything on it again.
+    const fits = (box: ElementFacts["box"]): boolean => box !== null && box.y >= 0 && box.x >= 0
+      && box.y + box.height <= box.viewportHeight && box.x + box.width <= box.viewportWidth;
+    const start = await page.evaluate(() => ({ x: window.scrollX, y: window.scrollY }));
+    let extra = 0;
     try {
-      for (const selector of uniqueSelectors.slice(0, 50)) {
+      for (const selector of selectors.slice(0, 50)) {
         ctx.checkCancelled();
-        const box = boxBySelector.get(selector);
-        if (box == null || (box.y >= 0 && box.y + box.height <= box.viewportHeight
-          && box.x >= 0 && box.x + box.width <= box.viewportWidth)) continue;
-        try {
-          await ctx.page.locator(selector).first().scrollIntoViewIfNeeded({ timeout: 1000 });
-          const [visible] = await ctx.page.evaluate(measureSelectors, [selector]);
-          if (visible == null) continue;
-          const shot = await ctx.captureScreenshot("axe-element", null);
-          if (shot === null) break; // The existing screenshot budget remains authoritative.
-          screenshots.push(shot);
-          boxBySelector.set(selector, visible);
-          shotBySelector.set(selector, shot);
-        } catch {
-          // Keep the finding, without claiming an unrecorded visual location.
+        const known = factsOf.get(selector) ?? null;
+        if (known === null || known.box === null || fits(known.box) || shotOf.has(selector)) continue;
+        if (extra >= MAX_SCROLLED_SHOTS) break;
+        await page.evaluate((id) => window.__a11yforge.byId(id)?.scrollIntoView({ block: "center", behavior: "instant" }), known.id);
+        const name = await ctx.captureScreenshot();
+        if (name === null) break;
+        extra += 1;
+        screenshots.push(name);
+        const measured = await page.evaluate(describeSelectors, selectors);
+        for (const [index, other] of selectors.entries()) {
+          const now = measured[index] ?? null;
+          if (now === null || shotOf.has(other) || fits(factsOf.get(other)?.box ?? null) || !fits(now.box)) continue;
+          factsOf.set(other, now);
+          shotOf.set(other, name);
         }
       }
     } finally {
-      await ctx.page.evaluate(({ x, y }) => window.scrollTo({ left: x, top: y, behavior: "instant" }), originalScroll);
+      await page.evaluate(({ x, y }) => window.scrollTo({ left: x, top: y, behavior: "instant" }), start);
     }
 
-    if (scan.findings.length === 0) {
-      trace.record("axe-clean", "No automated rule violations on this page.");
-      return buildProbeResult({
-        probeId: "page-axe-scan",
-        targetId: ctx.targetId,
-        pageUrl: ctx.pageUrl,
-        status: "passed",
-        title: "Automated accessibility checks passed on this page.",
-        humanSummary: `Automated checks ran against this page and reported no rule violations. This covers common issues only — it does not mean the page is fully accessible.`,
-        severity: "info",
-        actionTrace: trace.steps,
-        screenshots,
-        standardReferences: [STANDARD_URLS["wcag2a"] ?? ""],
-        startedAt,
-      });
-    }
-
-    let worst = 0;
-    const ruleIds = new Set<string>();
-    for (const finding of scan.findings) {
-      ruleIds.add(finding.ruleId);
-      worst = Math.max(worst, severityRank(finding.impact));
-    }
-    const topRules = [...ruleIds].slice(0, 5).join(", ");
-    const severity = worst >= 4 ? "critical" : worst >= 3 ? "serious" : worst >= 2 ? "moderate" : "minor";
-
-    return buildProbeResult({
+    const rules = new Set(scan.findings.map((finding) => finding.ruleId));
+    const worst = Math.max(...scan.findings.map((finding) => SEVERITIES.indexOf(finding.impact ?? "minor")));
+    return [buildProbeResult(ctx, {
       probeId: "page-axe-scan",
-      targetId: ctx.targetId,
-      pageUrl: ctx.pageUrl,
       status: "failed",
-      title: `Automated checks found ${scan.findings.length} accessibility ${scan.findings.length === 1 ? "problem" : "problems"} on this page.`,
-      humanSummary:
-        `Automated accessibility checks reported ${scan.findings.length} problems ` +
-        `across ${ruleIds.size} ${ruleIds.size === 1 ? "rule" : "rules"} (${topRules}). ` +
-        `Each one below names the element and the rule it breaks.`,
-      severity,
-      evidence: scan.findings.slice(0, 50).map((finding) => {
-        const box = boxBySelector.get(finding.selector) ?? null;
+      title: `Automated checks found ${plural(scan.findings.length, "problem")} on this page.`,
+      humanSummary: `${plural(rules.size, "automated rule")} reported problems on ${plural(scan.findings.length, "element")}. Each is listed with the elements it affects.`,
+      severity: SEVERITIES[Math.max(0, worst)] ?? "minor",
+      evidence: scan.findings.map((finding) => {
+        const element = factsOf.get(finding.selector) ?? null;
         return {
           kind: "axe-violation",
           summary: `${finding.help} — ${finding.selector || "page"}`,
           data: {
-            ruleId: finding.ruleId,
-            impact: finding.impact,
-            help: finding.help,
-            helpUrl: finding.helpUrl,
-            selector: finding.selector,
-            html: finding.html,
-            failureSummary: finding.failureSummary,
-            box,
-            boxLabel: box === null ? "" : labelOf(box),
-            screenshot: shotBySelector.get(finding.selector) ?? screenshot,
+            ruleId: finding.ruleId, impact: finding.impact, tags: finding.tags, help: finding.help, helpUrl: finding.helpUrl,
+            selector: finding.selector, html: finding.html, failureSummary: finding.failureSummary,
+            box: element?.box ?? null, boxLabel: element?.label ?? "",
+            screenshot: shotOf.get(finding.selector) ?? screenshot,
           },
         };
       }),
       actionTrace: trace.steps,
       screenshots,
-      standardReferences: [STANDARD_URLS["wcag2aa"] ?? ""],
       startedAt,
-    });
+    })];
   },
 };

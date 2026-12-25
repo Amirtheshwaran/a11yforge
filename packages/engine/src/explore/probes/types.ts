@@ -6,41 +6,38 @@ import {
   type ProbeResult,
   type ProbeStatus,
 } from "@a11yforge/shared";
+import type { ElementFacts } from "../page-tools.js";
 
 /**
- * Phase 8 — generic probe architecture.
- *
- * An `AccessibilityProbe` declares when it applies from discovered runtime
- * semantics (`applicable`) and executes only against live browser state
- * (`execute`). Probes never guess: element existence, focus behavior,
- * dialog presence, and assertion outcomes all come from the real page.
- * No model calls happen anywhere in this layer.
+ * A probe checks one kind of behavior on the live page. It never guesses:
+ * whether something exists, where focus goes and what changes on screen all
+ * come from the real browser. No model is called anywhere in this layer.
  */
-
-export interface ProbeScreenshot {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
 
 export interface ProbeContext {
   targetId: string;
+  /** The tested page, or for probes that press things a practice tab on the same address. */
   page: Page;
   pageUrl: string;
   surface: PageSurface;
   maxTabSteps: number;
-  /** Capture a bounded screenshot; returns the artifact file name or null. */
-  captureScreenshot: (label: string, highlight?: ProbeScreenshot | null) => Promise<string | null>;
-  /** Throws when the user cancelled the run — probes must stop promptly. */
+  /** Saves a screenshot of `page` and returns its file name, or null once the budget is used up. */
+  captureScreenshot: () => Promise<string | null>;
+  /** Replaces the practice tab with a fresh one, after a check changed too much. */
+  freshPage: () => Promise<Page>;
+  /** Throws when the run was cancelled, so probes stop promptly. */
   checkCancelled: () => void;
+  outOfTime: () => boolean;
 }
 
 export interface AccessibilityProbe {
   id: string;
-  /** True when the discovered surface exposes the semantics this probe needs. */
+  /** What the visitor is told while it runs. */
+  doing: string;
+  /** True when it presses controls, and so runs in a practice tab. */
+  pressesControls: boolean;
   applicable: (surface: PageSurface) => boolean;
-  execute: (ctx: ProbeContext) => Promise<ProbeResult>;
+  execute: (ctx: ProbeContext) => Promise<ProbeResult[]>;
 }
 
 export function newTraceRecorder(pageUrl: string): {
@@ -51,31 +48,26 @@ export function newTraceRecorder(pageUrl: string): {
   return {
     steps,
     record: (action: string, detail = "") => {
-      steps.push({
-        seq: steps.length,
-        action,
-        detail,
-        pageUrl,
-        timestamp: new Date().toISOString(),
-      });
+      steps.push({ seq: steps.length, action, detail, pageUrl, timestamp: new Date().toISOString() });
     },
   };
 }
 
-export function buildProbeResult(input: {
-  probeId: string;
-  targetId: string;
-  pageUrl: string;
-  status: ProbeStatus;
-  title: string;
-  humanSummary: string;
-  severity?: ProbeResult["severity"];
-  evidence?: ProbeResult["evidence"];
-  actionTrace?: ActionStep[];
-  screenshots?: string[];
-  standardReferences?: string[];
-  startedAt: string;
-}): ProbeResult {
+export function buildProbeResult(
+  ctx: Pick<ProbeContext, "targetId" | "pageUrl">,
+  input: {
+    probeId: string;
+    status: ProbeStatus;
+    title: string;
+    humanSummary: string;
+    severity?: ProbeResult["severity"];
+    evidence?: ProbeResult["evidence"];
+    actionTrace?: ActionStep[];
+    screenshots?: string[];
+    standardReferences?: string[];
+    startedAt: string;
+  },
+): ProbeResult {
   return ProbeResultSchema.parse({
     severity: "info",
     evidence: [],
@@ -83,6 +75,31 @@ export function buildProbeResult(input: {
     screenshots: [],
     standardReferences: [],
     ...input,
+    targetId: ctx.targetId,
+    pageUrl: ctx.pageUrl,
     completedAt: new Date().toISOString(),
   });
 }
+
+/** Evidence about one element, with the screenshot its box was measured against. */
+export function elementEvidence(
+  kind: string,
+  element: ElementFacts,
+  summary: string,
+  screenshot: string | null,
+  extra: Record<string, unknown> = {},
+): ProbeResult["evidence"][number] {
+  const { selector, role, name, label, html, box } = element;
+  return { kind, summary, data: { selector, role, name, boxLabel: label, html, box, screenshot, ...extra } };
+}
+
+/** "a", "a and b", "a, b and 3 more". */
+export function listOf(items: string[], shown = 3): string {
+  const unique = [...new Set(items)];
+  const head = unique.slice(0, shown);
+  const rest = unique.length - head.length;
+  if (rest > 0) return `${head.join(", ")} and ${rest} more`;
+  return head.length <= 1 ? head.join("") : `${head.slice(0, -1).join(", ")} and ${head.at(-1)}`;
+}
+
+export const plural = (count: number, one: string, many = `${one}s`): string => `${count} ${count === 1 ? one : many}`;

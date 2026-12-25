@@ -31,6 +31,7 @@ function scanWith(
       selector: `#node-${index}`,
       html: `<div id="node-${index}"></div>`,
       failureSummary: "failed",
+      tags: [],
     })),
   };
 }

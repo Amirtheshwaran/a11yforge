@@ -44,6 +44,8 @@ export const AccessibilityFindingSchema = z.object({
   html: z.string(),
   /** axe failure summary explaining which check failed. */
   failureSummary: z.string(),
+  /** axe rule tags, which name the WCAG criteria the rule covers. */
+  tags: z.array(z.string()).default([]),
 });
 export type AccessibilityFinding = z.infer<typeof AccessibilityFindingSchema>;
 

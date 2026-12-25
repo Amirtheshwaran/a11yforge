@@ -17,13 +17,13 @@ const probe = (pageUrl: string, probeId = "page-axe-scan") => ({
   title: "Test probe", humanSummary: "Test evidence", startedAt: timestamp, completedAt: timestamp,
 });
 
-async function savedRun(probeResults: ReturnType<typeof probe>[], check: (directory: string) => Promise<void>): Promise<void> {
+async function savedRun(probeResults: ReturnType<typeof probe>[], check: (directory: string) => Promise<void>, finding: { problem?: string; probeId?: string } = {}): Promise<void> {
   const directory = await mkdtemp(join(tmpdir(), "a11y-source-evidence-"));
   try {
     const run = ExplorationRunSchema.parse({
       runId: "test-run", target: { targetId: "test-target", entryUrl: firstPage, normalizedUrl: firstPage, origin: firstPage, createdAt: timestamp, policy: {} },
       state: "COMPLETED", stages: [], startedAt: timestamp, probeResults,
-      findings: [{ findingId: "selected", category: "automated-finding", title: "Test finding", whatHappened: "Test failure", whyItMatters: "Test impact", pageUrl: secondPage, probeId: "page-axe-scan" }],
+      findings: [{ findingId: "selected", category: "automated-finding", title: "Test finding", whatHappened: "Test failure", whyItMatters: "Test impact", pageUrl: secondPage, probeId: "page-axe-scan", ...finding }],
     });
     await writeFile(join(directory, "exploration.json"), JSON.stringify(run));
     await check(directory);
@@ -48,6 +48,21 @@ describe("source evidence provenance", () => {
     await savedRun([probe(secondPage, "keyboard-traversal")], async (directory) => {
       await assert.rejects(loadFindingEvidence(directory, "selected"), /No probe evidence/);
     });
+  });
+  it("uses evidence for the selected problem only, not everything else on the page", async () => {
+    const violation = (ruleId: string, html: string) => ({ kind: "axe-violation", summary: ruleId, data: { ruleId, selector: "", html } });
+    const everything = { ...probe(secondPage), evidence: [violation("label", '<input id="contact-email">'), violation("image-alt", '<img id="team-photo">')] };
+    await savedRun([everything], async (directory) => {
+      const evidence = await loadFindingEvidence(directory, "selected");
+      assert.deepEqual(evidence.probe.evidence.map((entry) => entry.summary), ["image-alt"]);
+    }, { problem: "image-alt" });
+  });
+  it("tells apart two problems that one check found on the same page", async () => {
+    const result = (kind: string) => ({ ...probe(secondPage, "keyboard-traversal"), evidence: [{ kind, summary: kind, data: {} }] });
+    await savedRun([result("keyboard-trap"), result("focus-not-visible")], async (directory) => {
+      const evidence = await loadFindingEvidence(directory, "selected");
+      assert.deepEqual(evidence.probe.evidence.map((entry) => entry.kind), ["focus-not-visible"]);
+    }, { problem: "focus-not-visible", probeId: "keyboard-traversal" });
   });
   it("does not report a repair success when the CLI only traced source, even with a model key", async () => {
     const html = '<input id="contact-email" class="contact-field" data-testid="contact-control" type="email">';

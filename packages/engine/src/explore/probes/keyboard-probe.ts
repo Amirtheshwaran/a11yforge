@@ -1,290 +1,289 @@
+import type { Page } from "playwright";
+import type { ProbeResult } from "@a11yforge/shared";
+import type { ElementFacts } from "../page-tools.js";
 import {
   buildProbeResult,
+  elementEvidence,
+  listOf,
   newTraceRecorder,
+  plural,
   type AccessibilityProbe,
   type ProbeContext,
 } from "./types.js";
 
 /**
- * Phase 8 — bounded real Tab traversal probe.
+ * Walks the page with the Tab key, as someone without a mouse would.
  *
- * Presses Tab in the live page and records where keyboard focus actually
- * lands after every step. Reports observed facts; the only deterministic
- * failures are focus landing where assistive technology cannot follow it
- * (hidden content) or on a disabled control. Unusual-but-valid orders are
- * observations, never failures.
+ * Two failures are reported, and only when they were seen to happen: focus that
+ * no ordinary key can move on (a trap), and focus that changes nothing on
+ * screen. What the walk could not reach within its limit is said, not guessed.
  */
 
-interface FocusBox {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  viewportWidth: number;
-  viewportHeight: number;
-  /** Vertical scroll offset when measured: steps at another scroll position do not align to the failure shot. */
-  scrollY: number;
+export interface FocusStop extends ElementFacts {
+  /** Tab presses this element may use up by itself: date fields, players and embedded pages have parts. */
+  presses: number;
+  /** A text field shows a blinking cursor, which counts as visible focus. */
+  hasCursor: boolean;
+  inModal: boolean;
+  /** The browser draws an outline here that nothing covers. */
+  outlined: boolean;
 }
 
-/** One recorded focus landing, in traversal order. */
-export interface RecordedFocusStep {
-  label: string;
-  selector: string;
-  box: FocusBox | null;
-}
-
-interface FocusSnapshot {
-  hasFocus: boolean;
-  role: string;
-  name: string;
-  tag: string;
-  selector: string;
-  exposed: boolean;
-  disabled: boolean;
-  rendered: boolean;
-  onScreen: boolean;
-  isBody: boolean;
-  /** Viewport-relative box of the focused element, when measurable. */
-  box: FocusBox | null;
-}
-
-/** Runs inside the page: describes document.activeElement right now. */
-export function describeActiveElement(): FocusSnapshot {
-  const active = document.activeElement;
-  if (active === null || active === document.body) {
-    return {
-      hasFocus: document.hasFocus(),
-      role: "body",
-      name: "",
-      tag: "BODY",
-      selector: "body",
-      exposed: true,
-      disabled: false,
-      rendered: true,
-      onScreen: true,
-      isBody: true,
-      box: null,
-    };
-  }
-  const el = active as Element;
-  const explicit = el.getAttribute("role");
-  const tag = el.tagName.toLowerCase();
-  let role = explicit?.trim().split(/\s+/)[0] ?? "";
-  if (role === "") {
-    if (tag === "button") role = "button";
-    else if (tag === "a" && el.hasAttribute("href")) role = "link";
-    else if (tag === "input" || tag === "select" || tag === "textarea") role = "control";
-    else role = tag;
-  }
-  const name =
-    el.getAttribute("aria-label")?.trim() ||
-    (el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 120) ||
-    (el instanceof HTMLInputElement ? el.value || el.placeholder || el.type : "");
-  let selector = el.tagName.toLowerCase();
-  if (el.id !== "") {
-    try {
-      selector = `#${CSS.escape(el.id)}`;
-    } catch {
-      selector = `[id]`;
-    }
-  }
+/** Runs inside the page: what has keyboard focus right now. */
+export function readFocus(): { leftPage: boolean; stop: FocusStop | null } {
+  const tools = window.__a11yforge;
+  const el = tools.activeElement();
+  if (el === null) return { leftPage: !document.hasFocus(), stop: null };
+  const type = el.localName === "input" ? (el as HTMLInputElement).type : "";
+  const embedded = ["iframe", "object", "embed"].includes(el.localName);
+  const player = ["video", "audio"].includes(el.localName);
+  const closedComponent = el.localName.includes("-") && el.shadowRoot === null;
+  const presses = embedded ? 40 : player || closedComponent ? 15 : /date|time|month|week/.test(type) ? 8 : 1;
+  const style = getComputedStyle(el);
   const rect = el.getBoundingClientRect();
-  const rendered = rect.width > 0 && rect.height > 0;
-  const style = window.getComputedStyle(el);
-  const exposed = el.getAttribute("aria-hidden") !== "true";
+  const middle = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+  const transparent = /^rgba\(.*, 0\)$/.test(style.outlineColor);
   return {
-    hasFocus: document.hasFocus(),
-    role,
-    name: name.slice(0, 120),
-    tag: el.tagName,
-    selector,
-    exposed,
-    disabled: el.hasAttribute("disabled"),
-    rendered: rendered && style.visibility !== "hidden" && style.display !== "none",
-    onScreen:
-      rendered &&
-      rect.bottom >= 0 &&
-      rect.top <= window.innerHeight &&
-      rect.right >= 0 &&
-      rect.left <= window.innerWidth,
-    isBody: false,
-    box: rendered
-      ? {
-          x: rect.x,
-          y: rect.y,
-          width: rect.width,
-          height: rect.height,
-          viewportWidth: window.innerWidth,
-          viewportHeight: window.innerHeight,
-          scrollY: window.scrollY,
-        }
-      : null,
+    leftPage: false,
+    stop: {
+      ...tools.describe(el),
+      presses,
+      hasCursor: (el as HTMLElement).isContentEditable || el.localName === "textarea"
+        || (el.localName === "input" && !["checkbox", "radio", "range", "color", "file", "button", "submit", "reset", "image"].includes(type)),
+      inModal: tools.openDialogs().some((dialog) => tools.isModal(dialog) && tools.contains(dialog, el)),
+      outlined: style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0 && !transparent
+        && rect.width > 4 && rect.height > 4 && middle !== null && (tools.contains(el, middle) || middle.contains(el)),
+    },
   };
 }
 
-function labelFocus(snapshot: FocusSnapshot): string {
-  if (snapshot.isBody) return "the page body";
-  const named = snapshot.name !== "" ? ` "${snapshot.name}"` : "";
-  return `${snapshot.role}${named} (${snapshot.selector})`;
+/** Runs inside the page: focuses an element by its number. */
+export function focusById(id: number): boolean {
+  const tools = window.__a11yforge;
+  const el = tools.byId(id);
+  (el as HTMLElement | null)?.focus();
+  return el !== null && tools.activeElement() === el;
+}
+
+const MAX_PIXEL_CHECKS = 40;
+const MAX_FOCUS_SHOTS = 3;
+
+/**
+ * Compares the whole screen with and without focus on this element. Only a
+ * screen that stays identical, pixel for pixel, counts as invisible focus, so
+ * any style of indicator anywhere on screen is accepted.
+ */
+export async function focusChangesScreen(page: Page, id: number): Promise<boolean> {
+  const shoot = (): Promise<Buffer> => page.screenshot({ animations: "disabled", caret: "hide", scale: "css", timeout: 5000 });
+  const focused = await shoot();
+  await page.evaluate(() => (window.__a11yforge.activeElement() as HTMLElement | null)?.blur());
+  const blurred = await shoot();
+  await page.evaluate((elementId) => (window.__a11yforge.byId(elementId) as HTMLElement | null)?.focus({ preventScroll: true }), id);
+  if (!focused.equals(blurred)) return true;
+  await page.waitForTimeout(150); // An indicator that a script adds may arrive late.
+  return !(await shoot()).equals(blurred);
+}
+
+/** Tries the ways out that a keyboard user has. Returns the one that worked, or null for a real trap. */
+async function findWayOut(page: Page, loop: FocusStop[]): Promise<string | null> {
+  const inside = new Set(loop.map((stop) => stop.id));
+  const last = loop.at(-1);
+  if (last === undefined) return null;
+  for (const [name, first, key] of [["Shift+Tab", null, "Shift+Tab"], ["Escape and then Tab", "Escape", "Tab"]] as const) {
+    await page.evaluate(focusById, last.id);
+    if (first !== null) await page.keyboard.press(first);
+    for (let i = 0; i <= loop.length; i += 1) {
+      await page.keyboard.press(key);
+      const { stop } = await page.evaluate(readFocus);
+      if (stop === null || !inside.has(stop.id)) return name;
+    }
+  }
+  return null;
+}
+
+/** Runs inside the page: focuses the first unvisited stop after the given ones. */
+function focusNextAfter({ after, visited }: { after: number[]; visited: number[] }): boolean {
+  const tools = window.__a11yforge;
+  const stops = tools.tabStops();
+  const from = Math.max(...after.map((id) => stops.findIndex((el) => tools.idOf(el) === id)));
+  const next = stops.slice(from + 1).find((el) => !visited.includes(tools.idOf(el)));
+  if (next === undefined) return false;
+  // Step onto the element before it, so the next Tab press lands on it normally.
+  (next as HTMLElement).focus();
+  return tools.activeElement() === next;
 }
 
 export const keyboardProbe: AccessibilityProbe = {
   id: "keyboard-traversal",
-
+  doing: "Pressing Tab through the page to see where keyboard focus goes.",
+  pressesControls: false,
   applicable: (surface) => surface.keyboardOrderSize > 0,
 
   execute: async (ctx: ProbeContext) => {
     const startedAt = new Date().toISOString();
+    const { page } = ctx;
     const trace = newTraceRecorder(ctx.pageUrl);
-    const screenshots: string[] = [];
+    const results: ProbeResult[] = [];
+    const walk: FocusStop[] = [];
+    const visitedAt = new Map<number, number>();
+    const unseen: { stop: FocusStop; screenshot: string | null }[] = [];
+    let shotAtScroll: { scrollY: number; name: string } | null = null;
+    let focusShots = 0;
+    let checkedForVisibility = 0;
+    let pixelChecks = 0;
+    let presses = 0;
+    let staying = 0;
+    let nowhere = 0;
+    let reachedEnd = false;
 
-    const start = await ctx.page.evaluate(describeActiveElement);
-    trace.record("traversal-started", `Keyboard focus started on ${labelFocus(start)}.`);
+    const visit = async (stop: FocusStop): Promise<void> => {
+      visitedAt.set(stop.id, walk.length);
+      walk.push(stop);
+      trace.record("tab-step", `Focus moved to ${stop.label}.`);
+      if (stop.hasCursor || stop.presses > 1) return;
+      if (!stop.outlined) {
+        if (pixelChecks >= MAX_PIXEL_CHECKS) return;
+        pixelChecks += 1;
+        if (!(await focusChangesScreen(page, stop.id))) {
+          const scrollY = stop.box?.scrollY ?? 0;
+          if (shotAtScroll?.scrollY !== scrollY && focusShots < MAX_FOCUS_SHOTS) {
+            const name = await ctx.captureScreenshot();
+            focusShots += 1;
+            shotAtScroll = name === null ? null : { scrollY, name };
+          }
+          unseen.push({ stop, screenshot: shotAtScroll?.scrollY === scrollY ? shotAtScroll.name : null });
+          trace.record("focus-not-visible", `Nothing on screen showed that ${stop.label} had focus.`);
+        }
+      }
+      checkedForVisibility += 1;
+    };
 
-    const seen: string[] = [];
-    const focusSteps: RecordedFocusStep[] = [];
-    let failure: {
-      title: string;
-      summary: string;
-      detail: string;
-      snapshot: FocusSnapshot;
-      startLabel: string;
-      steps: number;
-    } | null = null;
-    let bodyFallbacks = 0;
-    let steps = 0;
+    /** Records a trap when no ordinary key leads out of `loop`. */
+    const examineLoop = async (loop: FocusStop[]): Promise<void> => {
+      const names = listOf(loop.map((stop) => stop.label));
+      if (loop.some((stop) => stop.inModal)) {
+        trace.record("kept-in-dialog", `Focus stayed inside the open dialog (${names}), as it should.`);
+        return;
+      }
+      const ids = loop.map((stop) => stop.id);
+      const outside = await page.evaluate((loopIds) => {
+        const tools = window.__a11yforge;
+        return tools.tabStops().filter((el) => !loopIds.includes(tools.idOf(el))).length;
+      }, ids);
+      if (outside === 0) {
+        trace.record("whole-page-loop", "Focus went round the whole page and started again.");
+        return;
+      }
+      const wayOut = await findWayOut(page, loop);
+      if (wayOut !== null) {
+        trace.record("loop-with-exit", `Tab alone did not leave ${names}, but ${wayOut} did.`);
+        return;
+      }
+      const screenshot = await ctx.captureScreenshot();
+      const steps = newTraceRecorder(ctx.pageUrl);
+      steps.record("walked", `Pressed Tab ${plural(presses, "time")}, up to ${loop[0]?.label ?? names}.`);
+      steps.record("stuck", loop.length === 1 ? `Pressed Tab again: focus stayed on ${names}.` : `Pressed Tab again and again: focus only moved between ${names}.`);
+      steps.record("no-way-out", "Tried Shift+Tab, and Escape followed by Tab: focus still did not leave.");
+      trace.record("keyboard-trap", `Focus could not leave ${names}.`);
+      results.push(buildProbeResult(ctx, {
+        probeId: "keyboard-traversal",
+        status: "failed",
+        title: "Keyboard focus gets trapped.",
+        humanSummary:
+          `Once keyboard focus reached ${names}, neither Tab, Shift+Tab nor Escape could move it away. ` +
+          `${plural(outside, "other control")} on the page cannot be reached from there without a mouse.`,
+        severity: "critical",
+        evidence: loop.map((stop) => elementEvidence("keyboard-trap", stop, `Focus could not leave ${stop.label}.`, screenshot)),
+        actionTrace: steps.steps,
+        screenshots: screenshot === null ? [] : [screenshot],
+        standardReferences: ["https://www.w3.org/WAI/WCAG22/Understanding/no-keyboard-trap.html"],
+        startedAt,
+      }));
+    };
 
-    for (let i = 0; i < ctx.maxTabSteps; i += 1) {
+    while (presses < ctx.maxTabSteps) {
       ctx.checkCancelled();
-      await ctx.page.keyboard.press("Tab");
-      const snapshot = await ctx.page.evaluate(describeActiveElement);
-      steps += 1;
-
-      if (!snapshot.hasFocus) {
-        trace.record("focus-left-page", "Focus moved out of the page (browser UI). Stopping traversal.");
+      if (ctx.outOfTime()) break;
+      await page.keyboard.press("Tab");
+      const { leftPage, stop } = await page.evaluate(readFocus);
+      if (leftPage) {
+        presses += 1;
+        reachedEnd = true;
+        trace.record("reached-end", "Focus moved past the last control and out of the page.");
         break;
       }
-      if (snapshot.isBody) {
-        bodyFallbacks += 1;
-        trace.record("focus-to-body", "Focus returned to the page body (end of keyboard order or an untabbable gap).");
-        // Two consecutive body landings mean there is nowhere left to go.
-        if (bodyFallbacks >= 2) break;
+      if (stop === null) {
+        presses += 1;
+        nowhere += 1;
+        trace.record("focus-nowhere", "Focus was on no control at all.");
+        if (nowhere >= 2) break;
         continue;
       }
-      const key = `${snapshot.role}::${snapshot.name}::${snapshot.selector}`;
-      const revisits = seen.filter((entry) => entry === key).length;
-      seen.push(key);
-      focusSteps.push({ label: labelFocus(snapshot), selector: snapshot.selector, box: snapshot.box });
-      trace.record("tab-step", `Focus moved to ${labelFocus(snapshot)}.`);
-
-      if (!snapshot.exposed || !snapshot.rendered) {
-        failure = {
-          title: "Keyboard focus moved to content hidden from assistive technology.",
-          summary:
-            `After pressing Tab, focus landed on ${labelFocus(snapshot)}, which is hidden ` +
-            `from assistive technology. Sighted keyboard users see a focus indicator on ` +
-            `something screen reader users cannot perceive.`,
-          detail: `focus landed on hidden content at step ${steps}`,
-          snapshot,
-          startLabel: labelFocus(start),
-          steps,
-        };
-        const shot = await ctx.captureScreenshot("keyboard-focus-hidden", null);
-        if (shot !== null) screenshots.push(shot);
+      const previous = walk.at(-1);
+      if (stop.id === previous?.id) {
+        staying += 1;
+        if (staying < stop.presses) continue; // Moving between the parts of a date field or an embedded page.
+      } else {
+        staying = 0;
+        presses += 1;
+      }
+      const seenAt = visitedAt.get(stop.id);
+      if (seenAt === undefined) {
+        await visit(stop);
+        continue;
+      }
+      const loop = walk.slice(seenAt);
+      if (stop.presses === 1) await examineLoop(loop);
+      else trace.record("embedded-part-skipped", `Stayed in ${stop.label} for ${plural(staying, "press", "presses")}, so the walk continued after it.`);
+      staying = 0;
+      const moved = await page.evaluate(focusNextAfter, { after: loop.map((entry) => entry.id), visited: [...visitedAt.keys()] });
+      const next = moved ? (await page.evaluate(readFocus)).stop : null;
+      if (next === null) {
+        reachedEnd = true;
         break;
       }
-      if (snapshot.disabled) {
-        failure = {
-          title: "Keyboard focus moved to a disabled control.",
-          summary:
-            `After pressing Tab, focus landed on ${labelFocus(snapshot)}, which is ` +
-            `disabled. Disabled controls must not be reachable by keyboard.`,
-          detail: `focus landed on a disabled control at step ${steps}`,
-          snapshot,
-          startLabel: labelFocus(start),
-          steps,
-        };
-        const shot = await ctx.captureScreenshot("keyboard-focus-disabled", null);
-        if (shot !== null) screenshots.push(shot);
-        break;
-      }
-      if (revisits >= 1 && seen.length > 6) {
-        trace.record("focus-cycle", "Focus returned to an element visited earlier — the keyboard order cycles.");
-        break;
-      }
+      await visit(next);
     }
 
-    // A few Shift+Tab steps confirm the order is reversible where possible.
-    let reverseOk = true;
-    const reverseSteps = Math.min(5, seen.length);
-    for (let i = 0; i < reverseSteps; i += 1) {
-      ctx.checkCancelled();
-      await ctx.page.keyboard.press("Shift+Tab");
-      const snapshot = await ctx.page.evaluate(describeActiveElement);
-      if (!snapshot.hasFocus || snapshot.isBody) {
-        reverseOk = false;
-        break;
-      }
-      trace.record("shift-tab-step", `Reverse focus moved to ${labelFocus(snapshot)}.`);
-    }
-    if (reverseSteps > 0) {
-      trace.record(
-        reverseOk ? "reverse-ok" : "reverse-exited",
-        reverseOk
-          ? "Reverse traversal stayed on page content."
-          : "Reverse traversal left page content early.",
-      );
-    }
-
-    if (failure !== null) {
-      const end = failure.snapshot;
-      return buildProbeResult({
+    if (unseen.length > 0) {
+      const names = listOf(unseen.map(({ stop }) => stop.label));
+      const screenshots = [...new Set(unseen.flatMap(({ screenshot }) => (screenshot === null ? [] : [screenshot])))];
+      const steps = newTraceRecorder(ctx.pageUrl);
+      steps.record("walked", `Pressed Tab ${plural(presses, "time")} and compared the screen with and without focus on each control.`);
+      for (const { stop } of unseen.slice(0, 8)) steps.record("focus-not-visible", `With focus on ${stop.label}, the screen looked exactly the same as without it.`);
+      results.push(buildProbeResult(ctx, {
         probeId: "keyboard-traversal",
-        targetId: ctx.targetId,
-        pageUrl: ctx.pageUrl,
         status: "failed",
-        title: failure.title,
-        humanSummary: failure.summary,
+        title: "Keyboard focus cannot be seen.",
+        humanSummary:
+          `When Tab moved to ${names}, nothing on the screen changed. ` +
+          `Someone using a keyboard cannot tell where they are${unseen.length > 1 ? ` on ${unseen.length} of the ${checkedForVisibility} controls checked` : ""}.`,
         severity: "serious",
-        evidence: [
-          {
-            kind: "keyboard-focus-anomaly",
-            summary: failure.detail,
-            data: {
-              role: end.role,
-              name: end.name,
-              selector: end.selector,
-              box: end.box,
-              startLabel: failure.startLabel,
-              steps: failure.steps,
-              focusSteps,
-            },
-          },
-        ],
-        actionTrace: trace.steps,
+        evidence: unseen.map(({ stop, screenshot }) =>
+          elementEvidence("focus-not-visible", stop, `Focus on ${stop.label} changed nothing on screen.`, screenshot)),
+        actionTrace: steps.steps,
         screenshots,
-        standardReferences: ["https://www.w3.org/WAI/WCAG21/Understanding/focus-order.html"],
+        standardReferences: ["https://www.w3.org/WAI/WCAG22/Understanding/focus-visible.html"],
         startedAt,
-      });
+      }));
     }
 
-    const reachedSummary =
-      `Pressed Tab ${steps} ${steps === 1 ? "time" : "times"} and recorded where focus landed each time. ` +
-      (bodyFallbacks > 0
-        ? "Focus returned to the page body during traversal."
-        : "Focus stayed on visible page content throughout.");
-    return buildProbeResult({
+    const total = Math.max(ctx.surface.keyboardOrderSize, walk.length);
+    const reached = reachedEnd
+      ? `reached the end of the page after ${plural(walk.length, "control")}`
+      : `reached ${walk.length} of about ${plural(total, "control")}`;
+    results.push(buildProbeResult(ctx, {
       probeId: "keyboard-traversal",
-      targetId: ctx.targetId,
-      pageUrl: ctx.pageUrl,
-      status: "observed",
-      title: `Keyboard traversal observed on this page (${steps} Tab steps).`,
-      humanSummary: `${reachedSummary} No focus trap, hidden-focus, or disabled-focus problem was observed in the steps tested.`,
-      severity: "info",
+      status: walk.length === 0 ? "inconclusive" : "passed",
+      title: `Pressed Tab through the page and ${reached}.`,
+      humanSummary:
+        `Pressed Tab ${plural(presses, "time")} and ${reached}. ` +
+        (results.length === 0
+          ? `Focus could always move on, and it was visible on the ${plural(checkedForVisibility, "control")} where that was checked.`
+          : "The problems this found are listed separately."),
       actionTrace: trace.steps,
-      screenshots,
-      standardReferences: ["https://www.w3.org/WAI/WCAG21/Understanding/focus-order.html"],
       startedAt,
-    });
+    }));
+    return results;
   },
 };

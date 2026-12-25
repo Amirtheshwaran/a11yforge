@@ -1,23 +1,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { disclosureProbe, safetyVerdict } from "./disclosure-probe.js";
+import { safetyVerdict, type DisclosureCandidate } from "./disclosure-probe.js";
 
-function candidate(overrides = {}) {
-  return {
-    selector: "button[aria-expanded][0]",
-    label: "Menu",
-    tag: "button",
-    inputType: "",
-    inForm: false,
-    explicitButtonType: true,
-    isSubmitter: false,
-    expanded: "false",
-    controlsId: "menu-1",
-    controlledExists: true,
-    controlledVisible: false,
-    hasPopup: "true",
-    ...overrides,
-  };
+function candidate(overrides: Partial<DisclosureCandidate> = {}): DisclosureCandidate {
+  return { tag: "button", inForm: false, explicitButtonType: true, isSubmitter: false, controlledExists: true, hasPopup: "true", ...overrides };
 }
 
 describe("disclosure safetyVerdict", () => {
@@ -34,7 +20,7 @@ describe("disclosure safetyVerdict", () => {
 
   it("refuses controls with no resolvable disclosure relationship", () => {
     const verdict = safetyVerdict(
-      candidate({ controlsId: null, controlledExists: false, hasPopup: null }),
+      candidate({ controlledExists: false, hasPopup: null }),
     );
     assert.equal(verdict.safe, false);
   });
@@ -49,31 +35,5 @@ describe("disclosure safetyVerdict", () => {
       candidate({ inForm: true, explicitButtonType: true, hasPopup: null }),
     );
     assert.equal(verdict.safe, true);
-  });
-});
-
-describe("disclosure probe applicability", () => {
-  it("applies only when expanded-state semantics were discovered", () => {
-    const base = {
-      pageUrl: "https://example.com/",
-      finalUrl: "https://example.com/",
-      title: "",
-      headingCount: 0,
-      headings: [],
-      landmarkRoles: [],
-      linkCount: 0,
-      buttonCount: 0,
-      controls: [],
-      dialogCount: 0,
-      dialogs: [],
-      tablistCount: 0,
-      tabCount: 0,
-      menuCount: 0,
-      disclosureCount: 0,
-      keyboardOrderSize: 0,
-      sameOriginLinkCount: 0,
-    };
-    assert.equal(disclosureProbe.applicable(base), false);
-    assert.equal(disclosureProbe.applicable({ ...base, disclosureCount: 2 }), true);
   });
 });

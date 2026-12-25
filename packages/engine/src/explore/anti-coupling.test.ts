@@ -41,19 +41,12 @@ const FORBIDDEN_PATTERNS: RegExp[] = [
   /host\s*===\s*["']/,
 ];
 
-/** Generic production modules under the anti-hardcoding rule. */
+/** Generic production modules under the anti-hardcoding rule: the whole scanner, and what it is reached through. */
+const EXPLORE_DIR = "packages/engine/src/explore";
 const SCAN_TARGETS = [
-  "packages/engine/src/explore/target.ts",
-  "packages/engine/src/explore/surface.ts",
-  "packages/engine/src/explore/orchestrator.ts",
-  "packages/engine/src/explore/findings.ts",
-  "packages/engine/src/explore/probes/types.ts",
-  "packages/engine/src/explore/probes/axe-probe.ts",
-  "packages/engine/src/explore/probes/keyboard-probe.ts",
-  "packages/engine/src/explore/probes/dialog-probe.ts",
-  "packages/engine/src/explore/probes/form-probe.ts",
-  "packages/engine/src/explore/probes/tabs-probe.ts",
-  "packages/engine/src/explore/probes/disclosure-probe.ts",
+  ...(await readdir(join(REPO_ROOT, EXPLORE_DIR), { recursive: true }))
+    .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts") && !file.endsWith("test-support.ts"))
+    .map((file) => `${EXPLORE_DIR}/${file}`),
   "packages/engine/src/explore-cli.ts",
   "packages/shared/src/explore.ts",
   "apps/api/src/explorations.ts",

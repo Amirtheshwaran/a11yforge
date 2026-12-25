@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { chromium, type Browser } from "playwright";
+import { chromium, type Browser, type Page } from "playwright";
 import {
   ExplorationPolicySchema,
   ExplorationRunSchema,
@@ -24,10 +24,12 @@ import { projectFindings } from "./findings.js";
 import { axeProbe } from "./probes/axe-probe.js";
 import { keyboardProbe } from "./probes/keyboard-probe.js";
 import { dialogProbe } from "./probes/dialog-probe.js";
-import { formProbe } from "./probes/form-probe.js";
+import { reachProbe } from "./probes/reach-probe.js";
 import { tabsProbe } from "./probes/tabs-probe.js";
 import { disclosureProbe } from "./probes/disclosure-probe.js";
 import type { AccessibilityProbe, ProbeContext } from "./probes/types.js";
+import { installPageTools } from "./page-tools.js";
+import { openPracticeTab } from "./practice-tab.js";
 
 /**
  * Phase 8 — universal exploration orchestrator.
@@ -35,18 +37,11 @@ import type { AccessibilityProbe, ProbeContext } from "./probes/types.js";
  * Drives a real Chromium instance through bounded same-origin discovery and
  * generic accessibility probes. Zero model calls: every assertion outcome
  * comes from browser measurements. Safe by default: unsafe request targets
- * are aborted before fetch, forms are never submitted, and only
- * observational or reversible interactions run.
+ * are aborted before fetch, forms are never submitted, and probes that press
+ * controls do it in a practice tab that cannot send data or leave the page.
  */
 
-const ALL_PROBES: AccessibilityProbe[] = [
-  axeProbe,
-  keyboardProbe,
-  dialogProbe,
-  formProbe,
-  tabsProbe,
-  disclosureProbe,
-];
+const ALL_PROBES: AccessibilityProbe[] = [axeProbe, reachProbe, keyboardProbe, dialogProbe, disclosureProbe, tabsProbe];
 
 export class ExplorationCancelledError extends Error {
   constructor() {
@@ -181,7 +176,9 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
   try {
     emit("opening", "running", `Opening ${validated.hostname} in a real browser.`);
     browser = await chromium.launch();
-    const context = await browser.newContext();
+    // A service worker could fetch addresses the guard below never sees.
+    const context = await browser.newContext({ serviceWorkers: "block", acceptDownloads: false });
+    await context.addInitScript(installPageTools);
     // Proactive SSRF guard: unsafe navigation targets never fetch.
     // Non-http(s) subresources (data:, blob:) are page-local and allowed;
     // every http(s) request is revalidated against the target policy.
@@ -199,54 +196,33 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
     });
     const page = await context.newPage();
 
-    const captureScreenshot = async (
-      label: string,
-      highlight: { x: number; y: number; width: number; height: number } | null = null,
-    ): Promise<string | null> => {
-      if (screenshotNames.length >= policy.maxScreenshots) return null;
-      if (label !== "page-overview" && screenshotNames.length >= policy.maxScreenshots - reservedCaptures) return null;
-      if (outOfTime()) return null;
+    const captureScreenshot = async (target: Page, overview = false): Promise<string | null> => {
+      const limit = policy.maxScreenshots - (overview ? 0 : reservedCaptures);
+      if (screenshotNames.length >= limit || outOfTime()) return null;
       const name = `screenshot-${screenshotCounter}.png`;
       screenshotCounter += 1;
       try {
-        if (highlight !== null && highlight.width > 0 && highlight.height > 0) {
-          await page.evaluate((box: { x: number; y: number; width: number; height: number }) => {
-            const overlay = document.createElement("div");
-            overlay.setAttribute("data-a11yforge-highlight", "true");
-            overlay.style.position = "fixed";
-            overlay.style.left = `${box.x}px`;
-            overlay.style.top = `${box.y}px`;
-            overlay.style.width = `${box.width}px`;
-            overlay.style.height = `${box.height}px`;
-            overlay.style.outline = "3px solid #e11d48";
-            overlay.style.outlineOffset = "2px";
-            overlay.style.zIndex = "2147483647";
-            overlay.style.pointerEvents = "none";
-            document.body.appendChild(overlay);
-          }, highlight);
-        }
-        await page.screenshot({ path: join(runDir, name), timeout: Math.min(5000, Math.max(1, deadline - Date.now())) });
+        await target.screenshot({ path: join(runDir, name), timeout: Math.min(5000, Math.max(1, deadline - Date.now())) });
         screenshotNames.push(name);
         return name;
       } catch {
-        if (label === "page-overview") limitations.push({ code: "capture-failed", message: "The page opened, but its visual capture could not finish. Other recorded checks remain available.", pageUrl: page.url() });
+        if (overview) limitations.push({ code: "capture-failed", message: "The page opened, but its visual capture could not finish. Other recorded checks remain available.", pageUrl: target.url() });
         return null;
-      } finally {
-        if (highlight !== null) await page.evaluate(() => {
-          document.querySelector('[data-a11yforge-highlight="true"]')?.remove();
-        }).catch(() => undefined);
       }
     };
 
     const capturePage = async (pageUrl: string): Promise<void> => {
-      const screenshot = await captureScreenshot("page-overview");
+      const screenshot = await captureScreenshot(page, true);
       if (screenshot !== null) pageCaptures.push({ pageUrl, screenshot, title: await page.title().catch(() => "") });
     };
 
     const queue: string[] = [validated.normalizedUrl];
     const seen = new Set<string>([validated.normalizedUrl]);
 
-    while (queue.length > 0 && pagesVisited.length < policy.maxPages) {
+    // Links that lead nowhere do not count as pages, but they cannot go on forever.
+    let attemptsLeft = policy.maxPages * 2;
+    while (queue.length > 0 && pagesVisited.length < policy.maxPages && attemptsLeft > 0) {
+      attemptsLeft -= 1;
       reservedCaptures = 0;
       checkCancelled();
       if (outOfTime()) {
@@ -338,46 +314,44 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
       const surface = await collectPageSurface(page, pageUrl, finalUrl);
       pagesVisited.push(finalUrl);
       surfaces.push(surface);
-      await writeFile(join(runDir, `surface-${surfaces.length - 1}.json`), `${JSON.stringify(surface, null, 2)}\n`, "utf8");
       emit("exploring", "passed", `Mapped ${finalUrl} (${surface.keyboardOrderSize} keyboard stops, ${surface.buttonCount} buttons).`);
 
       // Discover more same-origin pages (bounded).
       if (pagesVisited.length < policy.maxPages) {
         const rawLinks = await page.evaluate(snapshotAbsoluteLinks).catch(() => []);
-        const navigable = filterNavigableSameOriginLinks(rawLinks, validated.origin);
-        surface.sameOriginLinkCount = navigable.length;
-        for (const link of navigable) {
+        for (const link of filterNavigableSameOriginLinks(rawLinks, validated.origin)) {
           if (seen.has(link)) continue;
           seen.add(link);
-          if (queue.length + pagesVisited.length < policy.maxPages) queue.push(link);
+          queue.push(link);
         }
       }
 
       // Probes run against live state, most observational first.
       reservedCaptures = Math.min(queue.length, Math.max(0, policy.maxPages - pagesVisited.length));
-      const probeCtx: ProbeContext = {
-        targetId: target.targetId,
-        page,
-        pageUrl: finalUrl,
-        surface,
-        maxTabSteps: policy.maxTabStepsPerPage,
-        captureScreenshot: (label, highlight = null) => captureScreenshot(label, highlight),
-        checkCancelled,
-      };
       for (const probe of ALL_PROBES) {
         checkCancelled();
         if (outOfTime()) break;
-        if (!probe.applicable(surface)) {
-          continue;
-        }
-        emit(
-          probe.id === "page-axe-scan" ? "scanning" : "interacting",
-          "running",
-          probe.id === "page-axe-scan" ? `Testing accessibility on ${finalUrl}.` : "Testing keyboard interactions.",
-        );
+        if (!probe.applicable(surface)) continue;
+        emit(probe.id === "page-axe-scan" ? "scanning" : "interacting", "running", probe.doing);
+        let practiceTab: Page | null = null;
+        const openFresh = async (): Promise<Page> => {
+          await practiceTab?.close().catch(() => undefined);
+          practiceTab = await openPracticeTab(context, finalUrl, policy.navigationTimeoutMs);
+          return practiceTab;
+        };
         try {
-          const result = await probe.execute(probeCtx);
-          probeResults.push(result);
+          const probeCtx: ProbeContext = {
+            targetId: target.targetId,
+            page: probe.pressesControls ? await openFresh() : page,
+            pageUrl: finalUrl,
+            surface,
+            maxTabSteps: policy.maxTabStepsPerPage,
+            captureScreenshot: () => captureScreenshot(practiceTab ?? page),
+            freshPage: openFresh,
+            checkCancelled,
+            outOfTime,
+          };
+          probeResults.push(...(await probe.execute(probeCtx)));
         } catch (error) {
           if (error instanceof ExplorationCancelledError) throw error;
           limitations.push({
@@ -385,6 +359,8 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
             message: `One check (${probe.id}) could not finish on ${finalUrl}; its area is reported as untested rather than guessed.`,
             pageUrl: finalUrl,
           });
+        } finally {
+          await (practiceTab as Page | null)?.close().catch(() => undefined);
         }
       }
       if (!doneStages.includes("exploring")) doneStages.push("exploring");

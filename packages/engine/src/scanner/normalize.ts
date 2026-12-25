@@ -1,4 +1,4 @@
-import type { AxeResults } from "axe-core";
+import type { AxeResults, NodeResult } from "axe-core";
 import {
   AccessibilityScanResultSchema,
   type AccessibilityScanResult,
@@ -31,6 +31,11 @@ function truncate(value: string, maxChars: number): string {
   return `${value.slice(0, maxChars)}…`;
 }
 
+/** axe lists one selector per embedded page, and nests the ones inside shadow roots. */
+export function selectorOfTarget(target: NodeResult["target"]): string {
+  return target.flat().map(String).join(" >>> ");
+}
+
 export function normalizeAxeResults(
   input: NormalizeInput,
 ): AccessibilityScanResult {
@@ -50,9 +55,10 @@ export function normalizeAxeResults(
         help: violation.help,
         helpUrl: violation.helpUrl,
         pageUrl,
-        selector: node.target.map(String).join(" "),
+        selector: selectorOfTarget(node.target),
         html: truncate(node.html, MAX_HTML_CHARS),
         failureSummary: node.failureSummary ?? "",
+        tags: violation.tags,
       })),
     ),
   };

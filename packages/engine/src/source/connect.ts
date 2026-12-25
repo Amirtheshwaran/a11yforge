@@ -4,7 +4,6 @@ import { join } from "node:path";
 import {
   ExplorationRunSchema,
   type ExplorationFinding,
-  type ExplorationRun,
   type GenericSourceTrace,
   type ProbeResult,
   type SourceInventory,
@@ -13,7 +12,6 @@ import {
   type UserCommandConfig,
 } from "@a11yforge/shared";
 
-export type ExplorationRunSurfaces = ExplorationRun["surfaces"];
 import { cloneGitSource, copyLocalSource } from "./acquire.js";
 import { defaultSourcesDir } from "./paths.js";
 import { buildSourceInventory } from "./inventory.js";
@@ -105,18 +103,12 @@ export interface TraceFindingArgs {
   traceId?: string;
 }
 
-/** Load the selected finding and its probe evidence from exploration.json. */
+/** Loads the selected finding with the evidence recorded for it, and for nothing else on the page. */
 export async function loadFindingEvidence(
   runDir: string,
   findingId: string,
-): Promise<{
-  finding: ExplorationFinding;
-  probe: ProbeResult;
-  surfaces: ExplorationRunSurfaces;
-}> {
-  const raw = await readFile(join(runDir, "exploration.json"), "utf8").catch(
-    () => null,
-  );
+): Promise<{ finding: ExplorationFinding; probe: ProbeResult }> {
+  const raw = await readFile(join(runDir, "exploration.json"), "utf8").catch(() => null);
   if (raw === null) {
     throw new Error(`No exploration run found in ${runDir}.`);
   }
@@ -125,17 +117,20 @@ export async function loadFindingEvidence(
   if (finding === undefined) {
     throw new Error(`Finding ${findingId} is not in this exploration run.`);
   }
-  // Probe ids repeat across crawled pages. Both fields must match; a different
-  // page or a different failed check is not evidence for this finding.
-  const probe = run.probeResults.find(
-    (p) => p.probeId === finding.probeId && p.pageUrl === finding.pageUrl,
-  );
+  // Probe ids repeat across pages, and one probe can report several problems on
+  // a page. Runs saved before `problem` existed keep all of the probe's evidence.
+  const { problem } = finding;
+  const probe = run.probeResults
+    .filter((result) => result.probeId === finding.probeId && result.pageUrl === finding.pageUrl)
+    .map((result) => ({
+      ...result,
+      evidence: result.evidence.filter((entry) => problem === "" || entry.kind === problem || entry.data["ruleId"] === problem),
+    }))
+    .find((result) => problem === "" || result.evidence.length > 0);
   if (probe === undefined) {
-    throw new Error(
-      `No probe evidence for finding ${findingId}; tracing requires browser evidence.`,
-    );
+    throw new Error(`No probe evidence for finding ${findingId}; tracing requires browser evidence.`);
   }
-  return { finding, probe, surfaces: run.surfaces };
+  return { finding, probe };
 }
 
 /** Deterministic trace of one finding into the connected source. */
@@ -143,8 +138,8 @@ export async function traceFindingToSource(
   args: TraceFindingArgs,
 ): Promise<GenericSourceTrace> {
   const { runDir, findingId, target, inventory } = args;
-  const { probe, surfaces } = await loadFindingEvidence(runDir, findingId);
-  const fingerprints = collectFingerprints({ probe, surfaces });
+  const { probe } = await loadFindingEvidence(runDir, findingId);
+  const fingerprints = collectFingerprints({ probe });
   const terms = generateSearchTerms(fingerprints);
   const ranked = await searchAndRank({
     sourceRoot: target.workspacePath,

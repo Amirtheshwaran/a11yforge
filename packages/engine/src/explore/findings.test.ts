@@ -148,93 +148,28 @@ describe("projectFindings", () => {
     assert.deepEqual(invalid?.highlights ?? null, []);
   });
 
-  it("highlights the focused element for keyboard anomalies", () => {
-    const box = { x: 5, y: 5, width: 50, height: 20, viewportWidth: 1280, viewportHeight: 720 };
-    const failed = baseResult({
+  it("points at every element of a problem, in the order focus reached them", () => {
+    const at = (x: number) => ({ x, y: 10, width: 40, height: 20, viewportWidth: 1280, viewportHeight: 720, scrollY: 0 });
+    const step = (label: string, box: unknown, screenshot = "screenshot-1.png") =>
+      ({ kind: "dialog-focus-escape", summary: "focus moved", data: { boxLabel: label, selector: `#${label}`, box, screenshot } });
+    const [finding] = projectFindings([baseResult({
+      probeId: "dialog-behavior",
       status: "failed",
-      title: "Keyboard focus moved to content hidden from assistive technology.",
       screenshots: ["screenshot-1.png"],
-      evidence: [
-        {
-          kind: "keyboard-focus-anomaly",
-          summary: "focus landed on hidden content at step 3",
-          data: { role: "iframe", name: "", selector: "iframe", box, startLabel: "body", steps: 3 },
-        },
-      ],
-    });
-    const [finding] = projectFindings([failed]);
-    assert.ok(finding !== undefined);
-    assert.equal(finding.category, "confirmed-failure");
-    assert.deepEqual(finding.highlights, [
-      { screenshot: "screenshot-1.png", ...box, label: "iframe", selector: "iframe" },
-    ]);
+      evidence: [step("close", at(10)), step("save", at(90)), step("unmeasured", null), step("elsewhere", at(5), "screenshot-9.png"), step("help", at(300))],
+    })]);
+    assert.deepEqual(finding?.highlights.map((highlight) => highlight.label), ["close", "save", "help"]);
+    assert.equal(finding?.problem, "dialog-focus-escape");
+    assert.equal(finding?.affected, 5);
+    assert.deepEqual(finding?.wcag, ["2.4.3"]);
   });
 
-  it("projects the recorded focus sequence in order, skipping scrolled and unmeasured steps", () => {
-    const atTop = { x: 10, y: 10, width: 40, height: 20, viewportWidth: 1280, viewportHeight: 720, scrollY: 0 };
-    const scrolled = { x: 10, y: 900, width: 40, height: 20, viewportWidth: 1280, viewportHeight: 720, scrollY: 400 };
-    const failed = baseResult({
+  it("reads the WCAG criteria of an automated rule from its own tags", () => {
+    const [finding] = projectFindings([baseResult({
+      probeId: "page-axe-scan",
       status: "failed",
-      title: "Keyboard focus moved to content hidden from assistive technology.",
-      screenshots: ["screenshot-1.png"],
-      evidence: [
-        {
-          kind: "keyboard-focus-anomaly",
-          summary: "focus landed on hidden content at step 3",
-          data: {
-            role: "link",
-            name: "Help",
-            selector: "#background-help",
-            box: { ...atTop, x: 200 },
-            startLabel: "body",
-            steps: 3,
-            focusSteps: [
-              { label: 'button "Menu" (button.menu)', selector: "button.menu", box: atTop },
-              { label: 'link "Help" (#background-help)', selector: "#background-help", box: { ...atTop, x: 200 } },
-              // Measured at another scroll position: not on this screenshot.
-              { label: 'control "Later" (#later)', selector: "#later", box: scrolled },
-              // Never measurable: text only.
-              { label: "the page body", selector: "body", box: null },
-            ],
-          },
-        },
-      ],
-    });
-    const [finding] = projectFindings([failed]);
-    assert.ok(finding !== undefined);
-    assert.deepEqual(
-      finding.highlights.map((highlight) => highlight.label),
-      ['button "Menu" (button.menu)', 'link "Help" (#background-help)'],
-    );
-    assert.ok(
-      finding.highlights.every((highlight) => highlight.screenshot === "screenshot-1.png"),
-    );
-  });
-
-  it("attaches legacy anomaly boxes without scroll data instead of dropping them", () => {
-    const box = { x: 5, y: 5, width: 50, height: 20, viewportWidth: 1280, viewportHeight: 720 };
-    const failed = baseResult({
-      status: "failed",
-      title: "Keyboard focus moved to content hidden from assistive technology.",
-      screenshots: ["screenshot-1.png"],
-      evidence: [
-        {
-          kind: "keyboard-focus-anomaly",
-          summary: "focus landed on hidden content at step 3",
-          data: {
-            role: "iframe",
-            name: "",
-            selector: "iframe",
-            box,
-            startLabel: "body",
-            steps: 3,
-            focusSteps: [{ label: "iframe", selector: "iframe", box }],
-          },
-        },
-      ],
-    });
-    const [finding] = projectFindings([failed]);
-    assert.ok(finding !== undefined);
-    assert.equal(finding.highlights.length, 1);
+      evidence: [{ kind: "axe-violation", summary: "a", data: { ruleId: "color-contrast", tags: ["cat.color", "wcag2aa", "wcag143", "TTv5"] } }],
+    })]);
+    assert.deepEqual(finding?.wcag, ["1.4.3"]);
   });
 });

@@ -25,8 +25,9 @@ describe("visual evidence at access boundaries", () => {
       return;
     }
     if (request.url === "/public" || request.url === "/second") {
-      response.writeHead(200, { "content-type": "text/html", "content-security-policy": "script-src 'none'" });
-      response.end('<!doctype html><html lang="en"><head><title>Public page</title></head><body><main><h1>Public content</h1><a href="/second">Next page</a></main></body></html>');
+      // The page takes the name the automated rules need, so that check cannot start.
+      response.writeHead(200, { "content-type": "text/html" });
+      response.end('<!doctype html><html lang="en"><head><title>Public page</title><script>Object.defineProperty(window, "axe", { value: {} })</script></head><body><main><h1>Public content</h1><a href="/second">Next page</a></main></body></html>');
       return;
     }
     if (request.url === "/entry") {

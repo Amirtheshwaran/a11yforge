@@ -114,6 +114,7 @@ function mockScan(): AccessibilityScanResult {
         selector: "#email",
         html: "<input>",
         failureSummary: "check failed",
+        tags: [],
       },
     ],
   };

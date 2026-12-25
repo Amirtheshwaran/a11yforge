@@ -122,6 +122,7 @@ function scanJson(
       selector: `#node-${index}`,
       html: "<div></div>",
       failureSummary: "failed",
+      tags: [],
     })),
   };
 }
