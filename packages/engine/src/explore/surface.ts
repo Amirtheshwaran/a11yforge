@@ -22,11 +22,25 @@ function readPageSurface(): Pick<PageSurface, "title" | "headings" | "linkCount"
   };
 }
 
-/** Collect raw hrefs (resolved to absolute URLs) from the live page. */
+/**
+ * Collect raw hrefs (resolved to absolute URLs) from the live page. Those in
+ * its menu and content come first, because they say best what the site is
+ * about. Notices about cookies and the like are usually outside of both. The
+ * same page in other languages comes last.
+ */
 export function snapshotAbsoluteLinks(): string[] {
   const MAX_LINKS_RETURNED = 500;
+  const languageOf = (tag: string | null): string => (tag ?? "").toLowerCase().split("-")[0] ?? "";
+  const pageLanguage = languageOf(document.documentElement.getAttribute("lang"));
+  const placeOf = (link: Element): number => {
+    const language = languageOf(link.getAttribute("hreflang"));
+    if (language !== "" && pageLanguage !== "" && language !== pageLanguage) return 2;
+    return link.closest('header, nav, main, [role="banner"], [role="navigation"], [role="main"]') === null ? 1 : 0;
+  };
   const hrefs = Array.from(document.querySelectorAll("a[href]"))
-    .map((anchor) => anchor.getAttribute("href") ?? "")
+    .map((anchor) => ({ href: anchor.getAttribute("href") ?? "", place: placeOf(anchor) }))
+    .sort((one, other) => one.place - other.place)
+    .map(({ href }) => href)
     .filter((href) => href !== "" && !href.startsWith("#"));
   const absolute: string[] = [];
   for (const href of hrefs.slice(0, MAX_LINKS_RETURNED)) {
@@ -46,12 +60,25 @@ const DOWNLOAD_EXTENSIONS = [
   ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".ico", ".woff", ".woff2",
 ];
 
+const siteOf = ({ host }: URL): string => host.replace(/^www\./, "");
+const pathOf = ({ pathname, search }: URL): string => `${pathname.replace(/\/$/, "")}${search}`;
+
+/** Whether two addresses belong to one site, with or without www, with http or https. */
+export function isSameSite(one: string, other: string): boolean {
+  return siteOf(new URL(one)) === siteOf(new URL(other));
+}
+
+/** Whether two addresses are the same page, written in different ways. */
+export function isSamePage(one: string, other: string): boolean {
+  return isSameSite(one, other) && pathOf(new URL(one)) === pathOf(new URL(other));
+}
+
 /**
- * Keep only navigable same-origin http(s) page targets: drops mailto/tel/
- * javascript (never absolute http URLs by here), cross-origin links, and
- * file-download links. Pure string/URL work — no browser assumptions.
+ * Keep only http(s) pages of the given site: drops mailto/tel/javascript,
+ * links to other sites, and links to files. Pure string/URL work — no browser
+ * assumptions.
  */
-export function filterNavigableSameOriginLinks(hrefs: string[], origin: string): string[] {
+export function filterNavigableSameSiteLinks(hrefs: string[], site: string): string[] {
   const seen = new Set<string>();
   const result: string[] = [];
   for (const href of hrefs) {
@@ -62,7 +89,7 @@ export function filterNavigableSameOriginLinks(hrefs: string[], origin: string):
       continue;
     }
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") continue;
-    if (parsed.origin !== origin) continue;
+    if (!isSameSite(href, site)) continue;
     const path = parsed.pathname.toLowerCase();
     if (DOWNLOAD_EXTENSIONS.some((ext) => path.endsWith(ext))) continue;
     parsed.hash = "";

@@ -225,6 +225,9 @@ export function checksOf(run: Pick<ExplorationRun, "probeResults">): { text: str
 const SEVERAL_PAGES: Record<string, (count: number) => string> = {
   "page-unavailable": (count) => `${count} linked pages answered with an error, so there was nothing to check on them.`,
   "navigation-failed": (count) => `${count} pages could not be loaded. They may be down, or may not let automated browsers in.`,
+  "authentication-required": (count) => `${count} pages ask for a password first. This check does not sign in, so it says nothing about what is behind them.`,
+  "turned-away": (count) => `The site did not let our browser see ${count} pages. It showed a page that turns away automated browsers.`,
+  "leads-elsewhere": (count) => `${count} pages lead to other websites, so they were not checked.`,
   "redirect-blocked": (count) => `${count} pages led somewhere this scanner is not allowed to go.`,
   "capture-failed": (count) => `No picture could be taken of ${count} pages. The other checks ran as usual.`,
   "not-pressed": (count) => `Not every button and menu was tried on ${count} pages. Try the others yourself with the keyboard.`,

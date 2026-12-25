@@ -43,7 +43,8 @@ function readOptions(): { url: string; maxPages: number; source: string | null; 
   const maxPages = Number(values["max-pages"] ?? 3);
   if (values.url === undefined || values.url === "") throw new UsageError("The address of the site is missing.");
   if (!Number.isInteger(maxPages) || maxPages < 1 || maxPages > 25) throw new UsageError("--max-pages must be a number from 1 to 25.");
-  return { url: values.url, maxPages, source: values.source ?? null, allowPrivate: values["allow-private"] === true || isPrivateTargetsAllowed(), strict: values.strict === true };
+  const url = /^[a-z][a-z\d+.-]*:\/\//i.test(values.url) ? values.url : `https://${values.url}`;
+  return { url, maxPages, source: values.source ?? null, allowPrivate: values["allow-private"] === true || isPrivateTargetsAllowed(), strict: values.strict === true };
 }
 
 /** Found out before the scan, which takes a while. */

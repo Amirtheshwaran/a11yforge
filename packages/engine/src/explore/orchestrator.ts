@@ -19,7 +19,9 @@ import { MissingBrowserError, openBrowser } from "../browser.js";
 import { createTargetGuard, TargetRejectedError, validateTargetUrl } from "./target.js";
 import {
   collectPageSurface,
-  filterNavigableSameOriginLinks,
+  filterNavigableSameSiteLinks,
+  isSamePage,
+  isSameSite,
   snapshotAbsoluteLinks,
   waitForStablePage,
 } from "./surface.js";
@@ -36,12 +38,12 @@ import { buildProbeResult, listOf, plural, type AccessibilityProbe, type ProbeCo
 import { installPageTools } from "./page-tools.js";
 import { calledOf, clearTheWay, findNewDialog, waitForArrival, waitForDialog, type DialogFacts } from "./dialogs.js";
 import { openPracticeTab } from "./practice-tab.js";
-import { whyUnavailable } from "./unavailable.js";
+import { isDownload, refusalIn, snapshotFewWords, whyNotOpened, whyUnavailable, withoutEncryption } from "./unavailable.js";
 
 /**
  * Phase 8 — universal exploration orchestrator.
  *
- * Drives a real Chromium instance through bounded same-origin discovery and
+ * Drives a real Chromium instance through bounded same-site discovery and
  * generic accessibility probes. Zero model calls: every assertion outcome
  * comes from browser measurements. Safe by default: unsafe request targets
  * are aborted before fetch, forms are never submitted, and probes that press
@@ -269,6 +271,9 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
 
     /** Dialogs that covered a page and were checked. Many sites show the same one everywhere. */
     const metDialogs = new Set<string>();
+    /** Where the typed address led: "site.com" is often sent on to "www.site.com". */
+    let site = validated.normalizedUrl;
+    const isChecked = (url: string): boolean => pagesVisited.some((visited) => isSamePage(visited, url));
     const queue: string[] = [validated.normalizedUrl];
     const seen = new Set<string>([validated.normalizedUrl]);
 
@@ -286,6 +291,7 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
       }
       const pageUrl = queue.shift();
       if (pageUrl === undefined) break;
+      if (isChecked(pageUrl)) continue;
       const isFirst = pagesVisited.length === 0;
       pageNumber = pagesVisited.length + 1;
       emit(isFirst ? "opening" : "exploring", "running", `Opening ${pageUrl}.`);
@@ -304,11 +310,17 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
         if (reason === "cancelled") throw error;
         incompleteNavigation = error instanceof Error && error.name === "TimeoutError" && page.url() !== previousUrl
           && await page.evaluate(() => document.readyState !== "loading" && document.body !== null && document.body.childElementCount > 0).catch(() => false);
-        limitations.push({
-          code: "navigation-failed",
-          message: `${pageUrl} did not open. The site may be down, or it may turn away automated browsers.`,
-          pageUrl,
-        });
+        // Chrome shows a page of its own a moment later, which would cut off opening the next one.
+        if (error instanceof Error && error.message.includes("net::ERR_")) await page.waitForURL(/^chrome-error:/, { waitUntil: "commit", timeout: 2000 }).catch(() => undefined);
+        if (!isFirst && isDownload(error)) continue; // Like a link that ends in .pdf: not a page that was left out.
+        const plainUrl = isFirst && !incompleteNavigation ? withoutEncryption(error, pageUrl) : null;
+        if (plainUrl !== null) {
+          emit("opening", "running", `${pageUrl} did not open. Trying ${plainUrl}.`);
+          seen.add(plainUrl);
+          queue.unshift(plainUrl);
+          continue;
+        }
+        limitations.push({ code: "navigation-failed", message: whyNotOpened(error, pageUrl, incompleteNavigation), pageUrl });
         emit("exploring", "failed", `${pageUrl} did not open.`);
         if (!incompleteNavigation) continue;
       }
@@ -322,6 +334,17 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
         emit("exploring", "failed", "This page leads to an address that may not be opened.");
         continue;
       }
+      if (isFirst) {
+        if (!isSameSite(finalUrl, site)) limitations.push({ code: "another-site", message: `${new URL(site).host} leads to ${new URL(finalUrl).host}, so that is the website these results are about.`, pageUrl: "" });
+        site = finalUrl;
+      }
+      if (!isSameSite(finalUrl, site)) {
+        const message = `${pageUrl} leads to another website (${new URL(finalUrl).host}), so it was not checked.`;
+        limitations.push({ code: "leads-elsewhere", message, pageUrl });
+        emit("exploring", "skipped", message);
+        continue;
+      }
+      if (isChecked(finalUrl)) continue;
       if (incompleteNavigation) {
         await capturePage(finalUrl);
         continue; // Visible partial content is evidence, not a completed accessibility test.
@@ -340,26 +363,31 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
       // Capture independently of axe and interaction probes, which can fail or time out.
       await capturePage(finalUrl);
 
+      // Questions about cookies and the like often come a moment after the page.
+      const arrived = await waitForArrival(page, 3000).catch(() => null);
+      const refusal = refusalIn(await page.evaluate(snapshotFewWords).catch(() => ({ title: "", text: "", fields: 0 })));
+      if (refusal !== null) {
+        const message = `The site did not let our browser see ${pageUrl}. It showed a page that says: "${refusal}"${/[.!?]$/.test(refusal) ? "" : "."}`;
+        limitations.push({ code: "turned-away", message, pageUrl });
+        emit("exploring", "failed", message);
+        continue;
+      }
+
       if (!doneStages.includes("opening")) {
         doneStages.push("opening");
         emit("opening", "passed", "The website is open.");
       }
 
       // Generic authentication signal: a password field on a page we did
-      // not land on directly means a login wall redirected us.
+      // not land on directly means a login wall redirected us. That page is
+      // public, so it is checked like any other.
       const passwordFields = await page.evaluate(snapshotPasswordFieldCount).catch(() => 0);
-      if (passwordFields > 0 && finalUrl !== pageUrl) {
-        // A visible sign-in page is still valid visual evidence for the tour.
-        // Capture it before stopping; it is never a finding about private content.
-        const message = "This site leads to a sign-in page. This check does not sign in, so it stopped there.";
-        limitations.push({ code: "authentication-required", message, pageUrl: finalUrl });
-        emit("exploring", "skipped", message);
-        pagesVisited.push(finalUrl);
-        break;
+      if (passwordFields > 0 && !isSamePage(finalUrl, pageUrl)) {
+        const message = `${pageUrl} leads to a page that asks for a password. This check does not sign in, so it says nothing about what is behind it.`;
+        limitations.push({ code: "authentication-required", message, pageUrl });
+        emit("exploring", "running", message);
       }
 
-      // Questions about cookies and the like often come a moment after the page.
-      const arrived = await waitForArrival(page, 3000).catch(() => null);
       let comesAgain = arrived !== null;
       const openTab = async (firstVisit = false): Promise<Page> => {
         const tab = await openPracticeTab(firstVisit ? await openContext() : context, finalUrl, policy.navigationTimeoutMs);
@@ -400,10 +428,10 @@ export async function runExploration(options: RunExplorationOptions): Promise<Ex
       surfaces.push(surface);
       emit("exploring", "passed", `The page has ${plural(surface.keyboardOrderSize, "stop")} for the Tab key and ${plural(surface.buttonCount, "button")}.`);
 
-      // Discover more same-origin pages (bounded).
+      // Discover more pages of the same site (bounded).
       if (pagesVisited.length < policy.maxPages) {
         const rawLinks = await page.evaluate(snapshotAbsoluteLinks).catch(() => []);
-        for (const link of filterNavigableSameOriginLinks(rawLinks, validated.origin)) {
+        for (const link of filterNavigableSameSiteLinks(rawLinks, site)) {
           if (seen.has(link)) continue;
           seen.add(link);
           queue.push(link);

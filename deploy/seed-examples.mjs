@@ -14,8 +14,7 @@
 
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { ExplorationRunSchema } from "../packages/shared/dist/index.js";
-import { hasCompletedChecks, problemsOf } from "../apps/web/lib/problems.ts";
+import { ExplorationRunSchema, hasCompletedChecks, problemsOf } from "../packages/shared/dist/index.js";
 
 const [apiArg, dataDir, sitesFile = "deploy/example-sites.json"] = process.argv.slice(2);
 if (apiArg === undefined || dataDir === undefined) {
@@ -28,9 +27,8 @@ const reportPath = join(dataDir, "examples-skipped.json");
 const CONCURRENCY = 3;
 const SCAN_TIMEOUT_MS = 4 * 60_000;
 const BLOCKING_LIMITS = new Set([
-  "invalid-target", "navigation-failed", "redirect-blocked", "page-unavailable", "authentication-required", "time-budget-exceeded",
+  "invalid-target", "navigation-failed", "redirect-blocked", "page-unavailable", "turned-away", "authentication-required", "another-site", "time-budget-exceeded",
 ]);
-const BOT_WALL = /just a moment|attention required|access denied|are you a robot|captcha|verify you are human|security check|pardon our interruption|request blocked/i;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -48,8 +46,6 @@ function exclusionReason(run) {
   if (run.state !== "COMPLETED") return `scan ${run.state.toLowerCase()}${run.error ? `: ${run.error}` : ""}`;
   const blocking = run.limitations.find((limit) => BLOCKING_LIMITS.has(limit.code));
   if (blocking !== undefined) return `${blocking.code}: ${blocking.message}`;
-  const title = run.pageCaptures?.[0]?.title ?? run.surfaces?.[0]?.title ?? "";
-  if (BOT_WALL.test(title)) return `bot check page: "${title}"`;
   if (!hasCompletedChecks(run)) return "no checks completed";
   return null;
 }

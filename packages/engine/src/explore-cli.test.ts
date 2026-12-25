@@ -65,7 +65,10 @@ describe("the command line", () => {
   });
 
   it("can fail a build", async () => {
-    assert.equal((await run("--url", `${site.origin}/`, "--allow-private", "--strict")).code, 1);
+    // Typed without http://, the way people write an address.
+    const { code, output } = await run("--url", site.origin.replace("http://", ""), "--allow-private", "--strict");
+    assert.match(output, /1 problem, and a fix that works/);
+    assert.equal(code, 1);
   });
 
   it("says which page something could not be checked on, and nothing twice", async () => {

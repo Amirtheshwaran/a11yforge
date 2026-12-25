@@ -17,6 +17,48 @@ describe("visual evidence at access boundaries", () => {
       return;
     }
     if (request.url === "/stalled") return; // No document is committed.
+    if (request.url === "/wall") {
+      // Like some sites do it: the page comes first, and a script then finds that no person is there.
+      response.writeHead(200, { "content-type": "text/html" });
+      response.end(`<!doctype html><html><body><p>Loading</p><script>setTimeout(() => { document.body.innerHTML = "<p>You've been blocked by network security.</p><p>File a ticket below.</p>"; }, 900); fetch("/slow-answer").catch(() => {});</script></body></html>`);
+      return;
+    }
+    if (request.url === "/slow-answer") {
+      setTimeout(() => response.end(), 1500);
+      return;
+    }
+    if (request.url === "/broken") {
+      request.socket.destroy();
+      return;
+    }
+    const otherName = `http://localhost:${(server.address() as { port: number }).port}`;
+    const sentOnTo = { "/moved": `${otherName}/home`, "/old-home": `${otherName}/home`, "/partner": `${otherName}/home`, "/sent-home": "/sent-home/" }[request.url ?? ""];
+    if (sentOnTo !== undefined) {
+      response.writeHead(301, { location: sentOnTo });
+      response.end();
+      return;
+    }
+    const links = { "/members": ["/entry", "/last"], "/partners": ["/partner", "/price-list", "/last"], "/last": [] }[request.url ?? ""];
+    if (links !== undefined) {
+      response.writeHead(200, { "content-type": "text/html" });
+      response.end(`<!doctype html><html lang="en"><head><title>Links</title></head><body><main><h1>Links</h1>${links.map((href) => `<a href="${href}">Page ${href.slice(1)}</a>`).join(" ")}</main></body></html>`);
+      return;
+    }
+    if (request.url === "/home") {
+      response.writeHead(200, { "content-type": "text/html" });
+      response.end('<!doctype html><html lang="en"><head><title>Home</title></head><body><main><h1>Home</h1><a href="/home">Home</a> <a href="/old-home">Start</a> <a href="/last">Last</a></main></body></html>');
+      return;
+    }
+    if (request.url === "/two-links") {
+      response.writeHead(200, { "content-type": "text/html" });
+      response.end('<!doctype html><html lang="en"><head><title>Two links</title></head><body><main><h1>Two links</h1><a href="/broken">Broken</a> <a href="/last">Fine</a></main></body></html>');
+      return;
+    }
+    if (request.url === "/price-list") {
+      response.writeHead(200, { "content-type": "application/pdf" });
+      response.end("%PDF-1.4");
+      return;
+    }
     if (request.url === "/late") {
       setTimeout(() => {
         response.writeHead(200, { "content-type": "text/html" });
@@ -72,23 +114,38 @@ describe("visual evidence at access boundaries", () => {
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     await rm(runsDir, { recursive: true, force: true });
   });
-  for (const [path, code] of [["/entry", "authentication-required"], ["/unavailable", "page-unavailable"]] as const) {
-    it(`retains the visible ${code} page without probing protected content`, async () => {
-      const runId = code;
-      const run = await runExploration({ runId, entryUrl: `${origin}${path}`, runsDir, allowPrivate: true, policy: { maxPages: 1 } });
-      assert.equal(run.state, "COMPLETED");
-      assert.equal(run.limitations[0]?.code, code);
-      assert.equal(run.limitations[0]?.message, path === "/entry" ? "This site leads to a sign-in page. This check does not sign in, so it stopped there." : whyUnavailable(403, `${origin}${path}`));
-      assert.equal(run.screenshots.length, 1);
-      assert.equal(run.pageCaptures?.[0]?.screenshot, run.screenshots[0]);
-      assert.equal(run.pageCaptures?.[0]?.pageUrl, `${origin}${path === "/entry" ? "/sign-in" : path}`);
-      assert.deepEqual(run.probeResults, []);
-      assert.deepEqual(run.findings, []);
-      const image = await readFile(join(runsDir, runId, run.screenshots[0]!));
-      assert.deepEqual([...image.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
-      assert.ok(image.length > 1000);
-    });
-  }
+  it("keeps a picture of an error page, without checking it", async () => {
+    const run = await runExploration({ runId: "refused-page", entryUrl: `${origin}/unavailable`, runsDir, allowPrivate: true, policy: { maxPages: 1 } });
+    assert.equal(run.state, "COMPLETED");
+    assert.deepEqual(run.limitations, [{ code: "page-unavailable", message: whyUnavailable(403, `${origin}/unavailable`), pageUrl: `${origin}/unavailable` }]);
+    assert.equal(run.screenshots.length, 1);
+    assert.equal(run.pageCaptures?.[0]?.screenshot, run.screenshots[0]);
+    assert.equal(run.pageCaptures?.[0]?.pageUrl, `${origin}/unavailable`);
+    assert.deepEqual([run.pagesVisited, run.probeResults, run.findings], [[], [], []]);
+    const image = await readFile(join(runsDir, "refused-page", run.screenshots[0]!));
+    assert.deepEqual([...image.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+    assert.ok(image.length > 1000);
+  });
+  it("checks a sign-in page like any other, goes on, and says that nothing behind it was checked", async () => {
+    const run = await runExploration({ runId: "members", entryUrl: `${origin}/members`, runsDir, allowPrivate: true, policy: { maxPages: 3 } });
+    assert.deepEqual(run.pagesVisited, [`${origin}/members`, `${origin}/sign-in`, `${origin}/last`]);
+    const checks = run.probeResults.filter(({ pageUrl }) => pageUrl === `${origin}/sign-in`).map(({ probeId }) => probeId);
+    assert.ok(checks.includes("keyboard-traversal") && new Set(checks).size > 1, `on the sign-in page: ${checks.join(", ")}`);
+    assert.deepEqual(run.limitations.filter(({ code }) => code === "authentication-required"), [{
+      code: "authentication-required", pageUrl: `${origin}/entry`,
+      message: `${origin}/entry leads to a page that asks for a password. This check does not sign in, so it says nothing about what is behind it.`,
+    }]);
+  });
+  it("does not take a home page with a place to sign in for a closed door", async () => {
+    const run = await runExploration({ runId: "home-with-login", entryUrl: `${origin}/sent-home`, runsDir, allowPrivate: true, policy: { maxPages: 1 } });
+    assert.deepEqual(run.pagesVisited, [`${origin}/sent-home/`]);
+    assert.deepEqual(run.limitations, []);
+  });
+  it("leaves out what a link of the site leads to somewhere else", async () => {
+    const run = await runExploration({ runId: "elsewhere", entryUrl: `${origin}/partners`, runsDir, allowPrivate: true, policy: { maxPages: 3 } });
+    assert.deepEqual(run.pagesVisited, [`${origin}/partners`, `${origin}/last`]);
+    assert.deepEqual(run.limitations, [{ code: "leads-elsewhere", message: `${origin}/partner leads to another website (${new URL(origin.replace("127.0.0.1", "localhost")).host}), so it was not checked.`, pageUrl: `${origin}/partner` }]);
+  });
   it("names the address that was asked for, not where the site sent the browser", async () => {
     const run = await runExploration({ runId: "sent-on", entryUrl: `${origin}/sent-on`, runsDir, allowPrivate: true, policy: { maxPages: 1 } });
     assert.equal(run.limitations[0]?.message, whyUnavailable(403, `${origin}/sent-on`));
@@ -101,11 +158,52 @@ describe("visual evidence at access boundaries", () => {
       assert.deepEqual([run.target.entryUrl, run.pagesVisited, run.screenshots], [entryUrl, [], []]);
     }
   });
+  it("does not take a page that turns it away for a page of the site", async () => {
+    const run = await runExploration({ runId: "wall", entryUrl: `${origin}/wall`, runsDir, allowPrivate: true, policy: { maxPages: 1 } });
+    assert.deepEqual([run.pagesVisited, run.probeResults, run.findings], [[], [], []]);
+    assert.deepEqual(run.limitations, [{ code: "turned-away", message: `The site did not let our browser see ${origin}/wall. It showed a page that says: "You've been blocked by network security."`, pageUrl: `${origin}/wall` }]);
+    assert.equal(run.pageCaptures?.length, 1, "with a picture of it");
+  });
+  it("opens a site that only answers without encryption, whatever was typed", async () => {
+    const events: LiveEvent[] = [];
+    const typed = `${origin.replace("http:", "https:")}/before-stall`;
+    const run = await runExploration({ runId: "plain", entryUrl: typed, runsDir, allowPrivate: true, policy: { maxPages: 1 }, emit: (event) => events.push(event) });
+    assert.deepEqual([run.pagesVisited, run.limitations], [[`${origin}/before-stall`], []]);
+    assert.ok(events.some(({ stage, status, message }) => stage === "opening" && status === "running" && message === `${typed} did not open. Trying ${origin}/before-stall.`), "and says so");
+  });
+  it("follows the links of the site it was sent on to, and checks no page twice", async () => {
+    const run = await runExploration({ runId: "moved", entryUrl: `${origin}/moved`, runsDir, allowPrivate: true, policy: { maxPages: 3 } });
+    const site = origin.replace("127.0.0.1", "localhost");
+    assert.deepEqual(run.pagesVisited, [`${site}/home`, `${site}/last`]);
+    assert.equal(run.target.entryUrl, `${origin}/moved`, "what was typed stays as it was");
+    assert.deepEqual(run.limitations.map(({ message }) => message), [`${new URL(origin).host} leads to ${new URL(site).host}, so that is the website these results are about.`]);
+  });
+  it("still opens the page after one that did not open", async () => {
+    const run = await runExploration({ runId: "after-broken", entryUrl: `${origin}/two-links`, runsDir, allowPrivate: true, policy: { maxPages: 2 } });
+    assert.deepEqual(run.pagesVisited, [`${origin}/two-links`, `${origin}/last`]);
+    assert.deepEqual(run.limitations.map(({ code, pageUrl }) => [code, pageUrl]), [["navigation-failed", `${origin}/broken`]]);
+  });
+  it("says why a page did not open", async () => {
+    const reasonFor = async (entryUrl: string): Promise<string | undefined> => {
+      const run = await runExploration({ runId: "why", entryUrl, runsDir: join(runsDir, encodeURIComponent(entryUrl)), allowPrivate: true, policy: { maxPages: 1, navigationTimeoutMs: 1000 } });
+      assert.deepEqual([run.pagesVisited, run.probeResults, run.limitations.length], [[], [], 1]);
+      return run.limitations[0]?.message;
+    };
+    const unused = createServer();
+    await new Promise<void>((resolve) => unused.listen(0, "127.0.0.1", resolve));
+    const { port } = unused.address() as { port: number };
+    await new Promise((resolve) => unused.close(resolve));
+    assert.deepEqual(await Promise.all([`https://127.0.0.1:${port}/`, `${origin}/price-list`, `${origin}/stalled`, `${origin}/partial`].map(reasonFor)), [
+      `Nothing answers at http://127.0.0.1:${port}/. Check the address, and whether the site is running.`,
+      `${origin}/price-list is a file to download, not a web page.`,
+      `${origin}/stalled took too long to open. Try again later.`,
+      `${origin}/partial did not finish loading in time, so it was not checked.`,
+    ]);
+  });
   it("honors a zero screenshot budget at a sign-in boundary", async () => {
     const run = await runExploration({ runId: "no-capture-budget", entryUrl: `${origin}/entry`, runsDir, allowPrivate: true, policy: { maxPages: 1, maxScreenshots: 0 } });
     assert.equal(run.limitations[0]?.code, "authentication-required");
     assert.deepEqual(run.screenshots, []);
-    assert.deepEqual(run.probeResults, []);
   });
   it("captures every visited page even when axe cannot run and the screenshot budget is tight", async () => {
     const events: LiveEvent[] = [];

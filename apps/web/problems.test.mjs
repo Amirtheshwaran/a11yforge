@@ -209,6 +209,16 @@ describe("what could not be checked", () => {
   const limit = (code, message, ...pages) => pages.map((page) => ({ code, message: message.replace("PAGE", `${SITE}${page}`), pageUrl: page === "" ? "" : `${SITE}${page}` }));
   const read = (limitations, pagesVisited = [`${SITE}/`, `${SITE}/new`]) => limitsOf({ limitations, pagesVisited });
 
+  it("sums up what is behind a password, or on other websites", () => {
+    const closed = limit("authentication-required", "PAGE leads to a page that asks for a password.", "/orders", "/account");
+    const elsewhere = limit("leads-elsewhere", "PAGE leads to another website (partner.test), so it was not checked.", "/partner", "/map");
+    assert.deepEqual(read([...closed, ...elsewhere]), [
+      { text: "2 pages ask for a password first. This check does not sign in, so it says nothing about what is behind them.", pages: [`${SITE}/orders`, `${SITE}/account`] },
+      { text: "2 pages lead to other websites, so they were not checked.", pages: [`${SITE}/partner`, `${SITE}/map`] },
+    ]);
+    assert.deepEqual(read([closed[0]]), [{ text: closed[0].message, pages: [] }]);
+  });
+
   it("says the same thing about several pages once", () => {
     const gone = limit("page-unavailable", "There is no page at PAGE (error 404).", "/a", "/b");
     const [slow] = limit("time-budget-exceeded", "The time ran out after 120 seconds.", "");
