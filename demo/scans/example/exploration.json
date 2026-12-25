@@ -5,7 +5,7 @@
     "entryUrl": "http://127.0.0.1:3002/",
     "normalizedUrl": "http://127.0.0.1:3002/",
     "origin": "http://127.0.0.1:3002",
-    "createdAt": "2026-12-25T07:50:24.371Z",
+    "createdAt": "2026-12-25T11:49:45.122Z",
     "policy": {
       "maxPages": 1,
       "maxDurationMs": 120000,
@@ -285,14 +285,14 @@
           "action": "axe-scan-started",
           "detail": "Running automated accessibility checks in the page.",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T07:50:25.360Z"
+          "timestamp": "2026-12-25T11:49:46.182Z"
         },
         {
           "seq": 1,
           "action": "axe-scan-finished",
           "detail": "4 rules reported a problem.",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T07:50:25.560Z"
+          "timestamp": "2026-12-25T11:49:46.515Z"
         }
       ],
       "screenshots": [
@@ -300,8 +300,8 @@
         "screenshot-2.png"
       ],
       "standardReferences": [],
-      "startedAt": "2026-12-25T07:50:25.360Z",
-      "completedAt": "2026-12-25T07:50:25.642Z"
+      "startedAt": "2026-12-25T11:49:46.182Z",
+      "completedAt": "2026-12-25T11:49:46.633Z"
     },
     {
       "probeId": "keyboard-reach",
@@ -315,8 +315,8 @@
       "actionTrace": [],
       "screenshots": [],
       "standardReferences": [],
-      "startedAt": "2026-12-25T07:50:25.645Z",
-      "completedAt": "2026-12-25T07:50:25.647Z"
+      "startedAt": "2026-12-25T11:49:46.637Z",
+      "completedAt": "2026-12-25T11:49:46.639Z"
     },
     {
       "probeId": "keyboard-traversal",
@@ -333,69 +333,69 @@
           "action": "tab-step",
           "detail": "Focus moved to unnamed button.",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T07:50:25.675Z"
+          "timestamp": "2026-12-25T11:49:46.672Z"
         },
         {
           "seq": 1,
           "action": "tab-step",
           "detail": "Focus moved to button \"Increase quantity\".",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T07:50:25.703Z"
+          "timestamp": "2026-12-25T11:49:46.699Z"
         },
         {
           "seq": 2,
           "action": "tab-step",
           "detail": "Focus moved to field \"Full name\".",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T07:50:25.731Z"
+          "timestamp": "2026-12-25T11:49:46.727Z"
         },
         {
           "seq": 3,
           "action": "tab-step",
           "detail": "Focus moved to unnamed field.",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T07:50:25.758Z"
+          "timestamp": "2026-12-25T11:49:46.755Z"
         },
         {
           "seq": 4,
           "action": "tab-step",
           "detail": "Focus moved to button \"Place order\".",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T07:50:25.785Z"
+          "timestamp": "2026-12-25T11:49:46.786Z"
         },
         {
           "seq": 5,
           "action": "tab-step",
           "detail": "Focus moved to button \"Proceed to checkout\".",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T07:50:25.812Z"
+          "timestamp": "2026-12-25T11:49:46.814Z"
         },
         {
           "seq": 6,
           "action": "tab-step",
           "detail": "Focus moved to link \"Shipping info\".",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T07:50:25.838Z"
+          "timestamp": "2026-12-25T11:49:46.845Z"
         },
         {
           "seq": 7,
           "action": "tab-step",
           "detail": "Focus moved to link \"Help\".",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T07:50:25.865Z"
+          "timestamp": "2026-12-25T11:49:46.876Z"
         },
         {
           "seq": 8,
           "action": "reached-end",
           "detail": "Focus moved past the last control and out of the page.",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T07:50:25.891Z"
+          "timestamp": "2026-12-25T11:49:46.902Z"
         }
       ],
       "screenshots": [],
       "standardReferences": [],
-      "startedAt": "2026-12-25T07:50:25.647Z",
-      "completedAt": "2026-12-25T07:50:25.891Z"
+      "startedAt": "2026-12-25T11:49:46.640Z",
+      "completedAt": "2026-12-25T11:49:46.903Z"
     },
     {
       "probeId": "dialog-behavior",
@@ -571,21 +571,21 @@
           "action": "step",
           "detail": "Pressed Enter on button \"Proceed to checkout\", and the \"Checkout\" dialog opened.",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T07:50:27.690Z"
+          "timestamp": "2026-12-25T11:49:48.568Z"
         },
         {
           "seq": 1,
           "action": "step",
           "detail": "Pressed Tab through field \"Email for receipt\" and button \"Continue\".",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T07:50:27.690Z"
+          "timestamp": "2026-12-25T11:49:48.568Z"
         },
         {
           "seq": 2,
           "action": "step",
           "detail": "Pressed Tab again: focus moved to link \"Shipping info\", outside the dialog.",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T07:50:27.690Z"
+          "timestamp": "2026-12-25T11:49:48.568Z"
         }
       ],
       "screenshots": [
@@ -594,8 +594,8 @@
       "standardReferences": [
         "https://www.w3.org/WAI/WCAG22/Understanding/focus-order.html"
       ],
-      "startedAt": "2026-12-25T07:50:27.536Z",
-      "completedAt": "2026-12-25T07:50:27.691Z"
+      "startedAt": "2026-12-25T11:49:48.418Z",
+      "completedAt": "2026-12-25T11:49:48.568Z"
     },
     {
       "probeId": "dialog-behavior",
@@ -665,21 +665,21 @@
           "action": "step",
           "detail": "Pressed Enter on button \"Proceed to checkout\", and the \"Checkout\" dialog opened.",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T07:50:28.576Z"
+          "timestamp": "2026-12-25T11:49:49.449Z"
         },
         {
           "seq": 1,
           "action": "step",
           "detail": "Closed the dialog with button \"Close\".",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T07:50:28.576Z"
+          "timestamp": "2026-12-25T11:49:49.449Z"
         },
         {
           "seq": 2,
           "action": "step",
           "detail": "Looked for keyboard focus: no control had it.",
           "pageUrl": "http://127.0.0.1:3002/",
-          "timestamp": "2026-12-25T07:50:28.576Z"
+          "timestamp": "2026-12-25T11:49:49.449Z"
         }
       ],
       "screenshots": [
@@ -688,8 +688,8 @@
       "standardReferences": [
         "https://www.w3.org/WAI/WCAG22/Understanding/focus-order.html"
       ],
-      "startedAt": "2026-12-25T07:50:27.536Z",
-      "completedAt": "2026-12-25T07:50:28.576Z"
+      "startedAt": "2026-12-25T11:49:48.418Z",
+      "completedAt": "2026-12-25T11:49:49.449Z"
     }
   ],
   "findings": [
@@ -1190,8 +1190,8 @@
     "screenshot-3.png",
     "screenshot-4.png"
   ],
-  "startedAt": "2026-12-25T07:50:24.371Z",
-  "finishedAt": "2026-12-25T07:50:32.877Z",
+  "startedAt": "2026-12-25T11:49:45.122Z",
+  "finishedAt": "2026-12-25T11:49:53.932Z",
   "error": null,
   "pageCaptures": [
     {

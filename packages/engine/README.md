@@ -1,78 +1,73 @@
-# Repair engine
+# The engine
 
-How a repair is checked, what has been measured, and where the limits are. The short version is in the [main README](../../README.md).
+How A11yForge decides what is a problem, which fixes work, and which change of a model is accepted. The [main README](../../README.md) says what the app does.
 
-## Repair states
+## A check
 
-Proposals are validated against exact source anchors inside an isolated workspace (`packages/engine/src/verify/`). A repair transitions through `PROPOSED -> APPLYING -> APPLIED -> {BUILD_FAILED | TYPECHECK_FAILED | VERIFY_FAILED | REGRESSION_FAILED | VERIFIED} -> {ACCEPTED | REJECTED}`. Attempt 2 runs `tsc --noEmit` first, then `vite build`, forward `Tab` replay, reverse `Shift+Tab` replay, and axe regression diff against the fresh baseline. Only repairs passing every deterministic gate reach the critic call; evidence IDs cited by the critic are validated in `packages/engine/src/verify/critic.ts`.
+`runExploration` in `src/explore/orchestrator.ts` opens up to 25 pages of one site (normally 3, for at most two minutes), and runs these on each:
 
-## Recorded run vs. live verification evidence
+| Check | What it reports |
+| --- | --- |
+| Rules (`axe-probe.ts`) | What axe-core finds. What it cannot decide, such as the contrast of text on a picture, is listed apart from the problems. |
+| Tab key (`keyboard-probe.ts`) | Places that keyboard focus cannot leave, focus that cannot be seen, and focus that goes to something out of sight. |
+| Reach (`reach-probe.ts`) | Controls that Tab never gets to. |
+| Dialogs (`dialog-probe.ts`) | Focus that leaves an open dialog, or is lost when it closes, and dialogs without a name. |
+| Menus and sections (`disclosure-probe.ts`) | Controls that open something for the mouse but not for Enter or Space, and ones that do not tell screen readers that they opened. |
+| Tabs (`tabs-probe.ts`) | Tabs without a name, and tabs that neither Tab nor the arrow keys get to. |
 
-| | Recorded full repair run | Separate live diagnosis check |
+Everything that has to press something happens in a practice tab, which cannot send data or leave the page (`practice-tab.ts`). Buttons that submit, or whose words suggest a purchase, a message or a deletion, are never pressed.
+
+Addresses that are not on the public internet are refused, also when a page redirects to one, unless `A11YFORGE_ALLOW_PRIVATE_TARGETS` is `true` (`target.ts`).
+
+## A fix
+
+`src/explore/fixes` changes the page in its own browser and runs the check that failed again.
+
+- A fix is **proven** when every affected element passes now, and **partial** when only some do.
+- All fixes for the rules on a page are tried together. One that makes another rule fail is taken back.
+- A fix for the keyboard is used with the keyboard: focus is sent all the way round a dialog, or the menu is opened with Enter.
+- Names and descriptions come from the page, and the result says from where: the words next to a field, a tooltip, the file name of a picture. Unless those words clearly belong to the element, they are marked as a guess.
+
+## The code of a site
+
+`src/source` finds each problem in the code by its tag, its text and what is around it, in HTML, JSX, Vue, Svelte, Astro and other templates. The files are only read. Nothing in them is run.
+
+- A place is **sure** when nothing else in the code fits as well. Otherwise it is shown as a "maybe".
+- The patch has only the changes that were tested on the page, moved to where the tag is in the code.
+- Repositories have to be public, and are read without running anything in them, not even their Git hooks.
+
+## A repair
+
+`runRepair` in `src/repair/run.ts` is the only place where a model is involved, and the practice shop is the only website it works on. It writes each step to `record.json` when it happens, and the page in the app shows that file.
+
+A change is accepted when all of these pass, and the model's second opinion does not turn it down:
+
+1. The text it wants to replace is in the code exactly once.
+2. TypeScript accepts the shop, with strict settings.
+3. The shop builds.
+4. Tab stays in the dialog, and so does Shift+Tab.
+5. The automated rules find the same as before: no new problems, and none of the other planted ones gone.
+
+An answer that does not have the right form, cites evidence that does not exist, or calls the problem something else than what was measured, is refused.
+
+### What was run with a live model
+
+| | Recorded repair | Separate diagnosis |
 | --- | --- | --- |
 | Date | 26 October 2026 | 1 November 2026 |
-| Model | `muse-spark-1.3-contributor` | `meta-models/muse-spark-open-1026` (Baseten-hosted) |
-| Scope | Diagnosis, proposal, single revision (Attempt 1 rejected on `TS18048: 'last' is possibly 'undefined'`), and critic | Diagnosis only against fresh browser evidence |
-| Artifacts | [`demo/accepted-run/2026-10-26T19-04-29-541Z-27affb`](../../demo/accepted-run/2026-10-26T19-04-29-541Z-27affb) | [Verification run](https://github.com/Amirtheshwaran/a11yforge/tree/275e56b3d01e7e6005a7cad66d640b1f3ce45a9a/submission-assets/live-verification-2026-11-01) |
+| Model | `muse-spark-1.3-contributor` | `meta-models/muse-spark-open-1026`, hosted by Baseten |
+| What it did | A whole repair. The first change was refused by TypeScript (`TS18048`), the second one was accepted. | Only the first question. It called the problem `contrast`, although keyboard focus was measured. |
+| Files | [`demo/accepted-run`](../../demo/accepted-run/2026-10-26T19-04-29-541Z-27affb) | [Verification run](https://github.com/Amirtheshwaran/a11yforge/tree/275e56b3d01e7e6005a7cad66d640b1f3ce45a9a/submission-assets/live-verification-2026-11-01) |
 
-Recorded token usage from [`model-usage-summary.json`](../../demo/accepted-run/2026-10-26T19-04-29-541Z-27affb/model-usage-summary.json) (4 calls, total 6,931 input / 4,906 output / 3,163 reasoning tokens; provider `requestId` is `null` in the sanitized bundle):
+The recorded repair, from [`model-usage-summary.json`](../../demo/accepted-run/2026-10-26T19-04-29-541Z-27affb/model-usage-summary.json):
 
-| Role | Input tokens | Output tokens | Reasoning tokens | Recorded latency (ms) |
+| Question | Tokens read | Tokens written | Of these, reasoning | Time |
 | --- | ---: | ---: | ---: | ---: |
-| Diagnosis | 952 | 880 | 601 | 8,042 |
-| Repair proposal | 1,738 | 1,565 | 919 | 12,449 |
-| Revision | 3,163 | 1,406 | 727 | 9,712 |
-| Critic | 1,078 | 1,055 | 916 | 10,710 |
+| What is wrong? | 952 | 880 | 601 | 8.0 s |
+| How to change the code? | 1,738 | 1,565 | 919 | 12.4 s |
+| How to do it better? | 3,163 | 1,406 | 727 | 9.7 s |
+| Is the change good? | 1,078 | 1,055 | 916 | 10.7 s |
 
-Limits of the 1 November check: proposal, revision, and critic were not re-run through Baseten, and the initial Baseten diagnosis mislabeled the focus escape as `contrast` (which motivated adding `assertIssueTypeMatchesEvidence` in `packages/meta/src/provider.ts`; that rejection check has not yet been re-run against a live model).
+One repair says that the loop works, not how often a model gets it right. That was not measured.
 
-## What works without an API key
-
-No mock or fake model fallback exists in production paths.
-
-**Works with zero `MODEL_API_KEY`:**
-- Web UI: `/` (live URL scanner), `/explore/[runId]` (live scan results + Three.js spatial tour), `/connect` (public HTTPS Git clone + deterministic trace), `/console` (recorded run `2026-10-26T19-04-29-541Z-27affb` + spatial replay).
-- API: `GET /health`, `GET /runs`, `GET /runs/demo`, `GET /runs/:runId`, `POST /explorations` + SSE `/events`, `GET /examples`, `POST /sources/connect` (public HTTPS Git only; `localPath` returns `403`).
-- CLI and checks: `pnpm explore`, `pnpm scan`, `pnpm scan:fixture`, `pnpm scenario:fixture`, `pnpm trace:fixture`, `pnpm --filter @a11yforge/engine repair` (inspection only, exits `3`), `pnpm demo:validate`, `pnpm eval:fixtures`, `pnpm build`, `pnpm typecheck`, `pnpm lint`, and all unit/integration test suites.
-
-**Refused without `MODEL_API_KEY`:**
-- `POST /runs` (HTTP `503`), `diagnose:fixture`, `propose:fixture`, `recover:fixture`, and the critic call at the end of `repair:fixture`.
-
-## Deterministic fixture evaluation
-
-To verify the deterministic gates reproducibly with zero paid API calls, run:
-
-```sh
-pnpm build
-pnpm eval:fixtures
-```
-
-This harness ([`packages/engine/src/eval-fixtures.ts`](src/eval-fixtures.ts)) executes real strict `tsc --noEmit`, `vite build`, Playwright forward `Tab` and reverse `Shift+Tab` replay, and `axe-core` regression diffs against `fixtures/broken-shop` using the committed recorded proposals plus synthetic negative cases. It is **not** a live model evaluation (`paidApiCalls: 0`).
-
-The command exits with a failure if the broken shop no longer produces one finding per expected rule, if no repairs run, or if a repair verdict changes. Check `baselineCheck.missing` and `baselineCheck.unexpected` in the JSON report before investigating repair failures.
-
-Measured local run (Node `v24.13.1`, Windows 11, Chromium headless shell, 34,413 ms total):
-- Baseline findings detected: `4` (`button-name`, `color-contrast`, `image-alt`, `label`)
-- Repair attempts evaluated: `7` (`1` verified, `6` rejected, `2` regression failures; all `7` cases matched their expected verifier outcome)
-
-These seven matched expectations confirm that the verifier gates accept and reject each fixture case as designed. They do **not** represent a 100% live AI repair success rate, because the inputs are committed recorded proposals and synthetic negative cases rather than fresh model outputs.
-
-| Case | Expected | Actual | Reason | Time (ms) |
-| --- | --- | --- | --- | ---: |
-| `recorded-attempt-1-ts18048` | `TYPECHECK_FAILED` | `TYPECHECK_FAILED` | `tsc failed (TS18048)` | 2,400 |
-| `recorded-attempt-2-verified` | `VERIFIED` | `VERIFIED` | typecheck, build, forward/reverse replay, axe diff passed | 7,221 |
-| `incomplete-forward-only-trap` | `VERIFY_FAILED` | `VERIFY_FAILED` | reverse `Shift+Tab` escaped to `button.proceed-to-checkout` | 6,398 |
-| `syntax-typecheck-failure` | `TYPECHECK_FAILED` | `TYPECHECK_FAILED` | `tsc failed (TS17008)` | 1,492 |
-| `unrelated-defect-removed` | `REGRESSION_FAILED` | `REGRESSION_FAILED` | baseline `image-alt` defect removed | 6,911 |
-| `new-serious-regression` | `REGRESSION_FAILED` | `REGRESSION_FAILED` | new `link-name` violation introduced | 7,099 |
-| `missing-anchor-refused` | `REJECTED` | `REJECTED` | anchor not found in `src/App.tsx` | 34 |
-
-## Safety and limitations
-
-- **Target validation:** Website and Git targets reject private, loopback, link-local, and reserved addresses (including across website redirects); Git redirects are disabled, clones are shallow with hooks disabled, and connecting a repo runs none of its code.
-- **Credential stripping scope:** The untrusted-repo sandbox (`packages/engine/src/source/sandbox.ts`, not yet wired to the UI/API) and `gitCloneEnv` strip credentials. Controlled-fixture `tsc --noEmit` and `vite build` currently inherit `process.env`.
-- **Controlled fixture scope:** The live repair pipeline targets only `fixtures/broken-shop`'s `checkout-modal-keyboard` / `focus-contained-in-modal` defect. The regression gate requires the 4 unrelated intentional axe defects (`button-name`, `color-contrast`, `image-alt`, `label`) to remain present; fixing them fails the gate.
-- **Arbitrary-website repair is not wired:** Running untrusted repositories requires container isolation not enabled on a public host.
-- **Hosted deployment auth:** `POST /runs` has no user accounts; when `MODEL_API_KEY` is configured on a hosted instance, set `A11YFORGE_RUN_PASSCODE`. Rate limits and in-progress streams live in memory in a single server process.
-- **Windows symlink note:** `packages/engine/src/verify/workspace.ts` calls `symlink(..., "dir")`, which requires elevated/Developer Mode privileges on Windows (the `eval-fixtures` harness uses directory junctions on Windows).
-- **Coverage limits:** Authentication, CAPTCHAs, bot protection, and blocked pages are marked untested. A scan or verified repair proves tested behavior only, not whole-site conformance. Physical iOS/Android devices have not been tested.
+The code was rewritten after both runs. An answer like the one from 1 November is refused now. The tests run the new code with the recorded answers, and it has not been run with a live model yet.
